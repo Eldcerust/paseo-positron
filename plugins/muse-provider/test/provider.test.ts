@@ -1829,7 +1829,7 @@ for (const usage of [
             remainingPct: 25,
             tone: "warning",
           },
-          { id: "weekly", usedPct: 100, remainingPct: 0, tone: "danger" },
+          { id: "weekly", usedPct: 105, remainingPct: 0, tone: "danger" },
         ],
       });
     else

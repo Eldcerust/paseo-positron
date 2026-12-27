@@ -148,7 +148,7 @@ export function windowFromUsedPct(input: {
 }): UsageWindow {
   const usedPct =
     typeof input.utilizationPct === "number" && Number.isFinite(input.utilizationPct)
-      ? Math.max(0, Math.min(100, input.utilizationPct))
+      ? Math.max(0, input.utilizationPct)
       : null;
   const window: UsageWindow = {
     id: input.id,
@@ -256,7 +256,7 @@ export function usedPctOf(
     used < 0
   )
     return null;
-  return Math.min(100, (used / limit) * 100);
+  return (used / limit) * 100;
 }
 
 export function hashAccountKey(value: string): string {
