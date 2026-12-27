@@ -417,7 +417,7 @@ test.each(["worktree", "index", "rev"] as const)(
       await writeFile(join(cwd, "z.txt"), "original line\n".repeat(16) + "renamed line\n");
       await mkdir(join(cwd, "a.txt"));
       await writeFile(join(cwd, "a.txt", "child.txt"), "replacement line\n");
-      const binaryPath = ":binary\tfile\n.bin";
+      const binaryPath = process.platform === "win32" ? "binary.bin" : ":binary\tfile\n.bin";
       await writeFile(join(cwd, binaryPath), Buffer.from([0, 42]));
       git("add", ".");
       if (headKind === "rev") git("-c", "commit.gpgsign=false", "commit", "-m", "rename");

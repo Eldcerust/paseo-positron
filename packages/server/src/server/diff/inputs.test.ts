@@ -201,18 +201,20 @@ describe("attribute fingerprinting and input identity", () => {
       git("config", "user.name", "Test");
       await writeFile(join(cwd, ".gitattributes"), "*.ts text eol=lf\n");
       await writeFile(join(cwd, "plain.ts"), "export const a = 1;\n");
-      await writeFile(join(cwd, 'café "quoted".txt'), "hello\n");
+      // Windows file names cannot contain quotes.
+      const quotedPath = process.platform === "win32" ? "café quoted.txt" : 'café "quoted".txt';
+      await writeFile(join(cwd, quotedPath), "hello\n");
       git("add", ".");
       git("-c", "commit.gpgsign=false", "commit", "-m", "init");
 
-      const paths = ["plain.ts", 'café "quoted".txt', "missing.ts"];
+      const paths = ["plain.ts", quotedPath, "missing.ts"];
       const inputs = await readGitInputs({
         paths,
-        hashedPaths: new Set(["plain.ts", 'café "quoted".txt']),
+        hashedPaths: new Set(["plain.ts", quotedPath]),
         options: { cwd },
       });
 
-      expect(inputs.identityFor("plain.ts")).not.toBe(inputs.identityFor('café "quoted".txt'));
+      expect(inputs.identityFor("plain.ts")).not.toBe(inputs.identityFor(quotedPath));
       expect(inputs.identityFor("missing.ts")).toHaveLength(64);
       expect(await inputs.hasInterpretationChanged()).toBe(false);
 

@@ -15,7 +15,8 @@ const FINISH_MS = 20_000;
 
 async function seedFinishedWorkspace(title: string): Promise<MockAgentWorkspace> {
   const workspace = await seedMockAgentWorkspace({
-    repoPrefix: "sidebar-ungrouped-",
+    // The Name sort orders by this directory name.
+    repoPrefix: `sidebar-ungrouped-${title.toLowerCase()}-`,
     title,
     initialPrompt: "Finish this turn.",
   });

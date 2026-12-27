@@ -1,6 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "@testing-library/react";
 import {
   createWorkspaceVisibilityPolicy,
@@ -325,8 +326,14 @@ async function renderProbe(counts: RenderCounts): Promise<{ root: Root; containe
   return { root, container };
 }
 
+const queryClient = new QueryClient();
+
 function renderSidebarFrame(root: Root, counts: RenderCounts) {
-  root.render(<SidebarFrameProbe counts={counts} />);
+  root.render(
+    <QueryClientProvider client={queryClient}>
+      <SidebarFrameProbe counts={counts} />
+    </QueryClientProvider>,
+  );
 }
 
 describe("sidebar workspace render isolation", () => {
