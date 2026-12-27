@@ -2078,8 +2078,21 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
         valueRef.current = nextValue;
         updateLiveTextPresence(nextValue);
         onChangeText(nextValue);
+        // React skips the selection event when the caret returns to the offset it last saw,
+        // as when a cleared composer is filled again.
+        if (isWeb && webTextArea instanceof HTMLTextAreaElement) {
+          const selection = { start: webTextArea.selectionStart, end: webTextArea.selectionEnd };
+          selectionRef.current = selection;
+          onSelectionChangeCallback?.(selection);
+        }
       },
-      [onChangeText, updateComposerHeightForText, updateLiveTextPresence],
+      [
+        onChangeText,
+        onSelectionChangeCallback,
+        updateComposerHeightForText,
+        updateLiveTextPresence,
+        webTextArea,
+      ],
     );
 
     const handleInputFocus = useCallback(() => {
