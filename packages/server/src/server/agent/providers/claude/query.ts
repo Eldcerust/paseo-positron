@@ -190,6 +190,9 @@ function createLazyQuery(input: ClaudeQueryInput): Query {
     {},
     {
       get(_target, prop) {
+        // A callable `then` would make this a thenable: returning the query from an async
+        // function would call it, reject and take the daemon down.
+        if (prop === "then") return undefined;
         if (prop === Symbol.asyncIterator) {
           return () => proxy;
         }
