@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { ChildProcess } from "node:child_process";
+import { spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -238,7 +238,9 @@ async function startRestartDaemon(input: {
   }
 
   const serverDir = path.resolve(__dirname, "../../../server");
-  const child = spawnTsx("scripts/supervisor-entrypoint.ts", ["--dev"], {
+  // A native paseo-daemon binary to test instead of the source tree.
+  const nativeDaemon = process.env.PASEO_TEST_DAEMON;
+  const spawnOptions: SpawnOptions = {
     cwd: serverDir,
     env: withDisabledE2ESpeechEnv({
       ...process.env,
@@ -252,7 +254,10 @@ async function startRestartDaemon(input: {
     }),
     stdio: ["ignore", "ignore", "pipe"],
     detached: false,
-  });
+  };
+  const child = nativeDaemon
+    ? spawn(nativeDaemon, [], spawnOptions)
+    : spawnTsx("scripts/supervisor-entrypoint.ts", ["--dev"], spawnOptions);
   let stderr = "";
   child.stderr?.on("data", (chunk: Buffer) => {
     stderr += chunk.toString("utf8");

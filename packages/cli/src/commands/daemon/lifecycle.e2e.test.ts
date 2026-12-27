@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { mkdtemp, mkdir, readFile, rm, writeFile, stat } from "node:fs/promises";
+import { copyFile, mkdtemp, mkdir, readFile, rm, writeFile, stat } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import net from "node:net";
 import { tmpdir } from "node:os";
@@ -13,9 +13,23 @@ import { connectToDaemon } from "../../utils/client.js";
 const repo = fileURLToPath(new URL("../../../../..", import.meta.url));
 const cli = path.join(repo, "packages/cli/dist/index.js");
 
+const nativeCli = process.env.PASEO_TEST_CLI;
+
 function cliInvocation(args: string[]): [string, string[]] {
-  const nativeCli = process.env.PASEO_TEST_CLI;
   return nativeCli ? [nativeCli, args] : [process.execPath, [cli, ...args]];
+}
+
+// A native build has no module loader to preload a delay into, so its worker is a stand-in.
+async function copyNativeCliWithSlowWorker(cliPath: string, root: string): Promise<string> {
+  const directory = path.join(root, "slow-native");
+  await mkdir(directory);
+  for (const name of ["paseo", "paseo-daemon", "package.json"]) {
+    await copyFile(path.join(path.dirname(cliPath), name), path.join(directory, name));
+  }
+  await writeFile(path.join(directory, "paseo-worker"), "#!/bin/sh\nexec sleep 30\n", {
+    mode: 0o755,
+  });
+  return path.join(directory, "paseo");
 }
 
 // Reserved ports come from below every OS's ephemeral range (Linux starts at
@@ -767,7 +781,11 @@ runSupervisor({
         preload,
         'if (process.argv[1]?.endsWith("daemon-worker.js")) await new Promise(resolve => setTimeout(resolve, 30000));',
       );
-      starter = spawn(...cliInvocation(["--json", "start", "--home", home, "--timeout", "2"]), {
+      const [command, args] = cliInvocation(["--json", "start", "--home", home, "--timeout", "2"]);
+      const slowCommand = nativeCli
+        ? await copyNativeCliWithSlowWorker(nativeCli, f.root)
+        : command;
+      starter = spawn(slowCommand, args, {
         cwd: f.root,
         env: { ...f.env, NODE_OPTIONS: `--import=${pathToFileURL(preload).href}` },
         stdio: ["ignore", "pipe", "pipe"],
