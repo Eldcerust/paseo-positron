@@ -75,6 +75,7 @@ import {
 } from "./runtime-subscription.js";
 import { PluginSessionSocket } from "./session-socket.js";
 import { InternalPluginChild } from "./internal-child.js";
+import { isNativeBuild, spawnNativeSidecar } from "./native-sidecar.js";
 import { evaluateBundle } from "./bundle-evaluator.js";
 import {
   PluginNotificationDispatcher,
@@ -407,6 +408,9 @@ function resolveWorkerExecArgv(): string[] {
 }
 
 export function spawnPluginChild(forkChild: typeof fork = fork): PluginChild {
+  if (isNativeBuild()) {
+    return spawnNativeSidecar("plugin-process", ["ignore", "pipe", "pipe", "ipc"]) as PluginChild;
+  }
   const workerPath = fileURLToPath(resolveWorkerUrl());
   if ("paseoAot" in globalThis) {
     const aotEnv = { ...process.env };
@@ -571,7 +575,7 @@ export class PluginRuntime {
     if (this.plugins.has(input.id)) throw new Error(`Plugin is already running: ${input.id}`);
     this.appendLog(input.id, "stdout", "[paseo] Loading plugin");
     const directory = path.resolve(input.directory);
-    const native = process.versions.v8 === "0.0.0";
+    const native = isNativeBuild();
     const bundles = native
       ? null
       : await compileDirectoryPlugin(directory, this.daemonVersion, input.id);

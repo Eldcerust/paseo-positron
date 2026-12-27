@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import pLimit from "p-limit";
 import { ZodError } from "zod";
 import type * as build from "./compiler-build.js";
+import { isNativeBuild, spawnNativeSidecar } from "./native-sidecar.js";
 import type { PluginManifest } from "./manifest.js";
 import type { CompilerReply } from "./compiler-worker.js";
 
@@ -50,14 +51,6 @@ export class PluginCompiler {
     task: T,
     onLog?: (data: Record<string, unknown>, message: string) => void,
   ): Promise<TaskResult[T["kind"]]> {
-    // Porffor binaries cannot evaluate plugin code, and forking would start a second daemon.
-    if (process.versions.v8 === "0.0.0") {
-      return Promise.reject(
-        new Error(
-          "This native Paseo build runs only built-in plugins. Use Paseo on Node for others.",
-        ),
-      );
-    }
     return this.queue(async () => {
       if (this.idleTimer) clearTimeout(this.idleTimer);
       this.idleTimer = null;
@@ -100,7 +93,9 @@ export class PluginCompiler {
         ]
       : [];
     let child: ChildProcess;
-    if ("paseoAot" in globalThis) {
+    if (isNativeBuild()) {
+      child = spawnNativeSidecar("compiler-worker", ["ignore", "inherit", "inherit", "ipc"]);
+    } else if ("paseoAot" in globalThis) {
       const aotEnv = { ...process.env };
       delete aotEnv.BUN_BE_BUN;
       child = spawn(process.execPath, [fileURLToPath(workerUrl)], {
