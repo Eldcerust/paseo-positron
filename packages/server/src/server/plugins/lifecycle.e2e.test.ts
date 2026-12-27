@@ -1584,17 +1584,12 @@ test.each([false, true])(
       expect(created.error).toBeNull();
       const cwd = created.workspace!.workspaceDirectory;
       expect(created.workspace!.gitRuntime?.currentBranch).toBe("plugin-branch");
-      const persisted = JSON.parse(
-        await readFile(path.join(daemon.paseoHome, "projects", "workspaces.v2.json"), "utf8"),
-      );
-      expect(persisted).toContainEqual(
-        expect.objectContaining({
-          workspaceId: created.workspace!.id,
-          branch: "plugin-branch",
-          baseBranch: "refs/heads/plugin-base",
-          worktreeRoot: cwd,
-        }),
-      );
+      expect(await daemon.daemon.workspaceRegistry.get(created.workspace!.id)).toMatchObject({
+        workspaceId: created.workspace!.id,
+        branch: "plugin-branch",
+        baseBranch: "refs/heads/plugin-base",
+        worktreeRoot: cwd,
+      });
       expect(cwd).toBe(path.join(await realpath(root), "elsewhere", "accept-hook"));
       expect(await readFile(path.join(cwd, "from-plugin-base.txt"), "utf8")).toBe("base");
       expect(
