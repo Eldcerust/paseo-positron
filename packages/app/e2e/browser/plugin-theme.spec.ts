@@ -81,7 +81,7 @@ async function selectTheme(page: Page, name: string, approvePluginId?: string) {
   await expect(theme).toBeChecked();
 }
 
-async function expectTimestampContrast(row: Locator, hover = false) {
+async function expectTimestampContrast(row: Locator) {
   const timestamp = row.getByTestId("sidebar-workspace-timestamp");
   await expect(timestamp).toBeVisible();
   const hex = (rgb: string) =>
@@ -90,31 +90,8 @@ async function expectTimestampContrast(row: Locator, hover = false) {
       .slice(0, 3)
       .map((value) => Number(value).toString(16).padStart(2, "0"))
       .join("")}`;
-  let background: string;
-  let foreground: string;
-  if (hover) {
-    await row.evaluate((element) => {
-      element.addEventListener(
-        "pointerover",
-        () => {
-          const label = element.querySelector('[data-testid="sidebar-workspace-timestamp"]')!;
-          element.setAttribute(
-            "data-hover-colors",
-            [getComputedStyle(element).backgroundColor, getComputedStyle(label).color].join("|"),
-          );
-        },
-        { once: true },
-      );
-    });
-    await row.hover();
-    const colors = await row.getAttribute("data-hover-colors");
-    expect(colors).not.toBeNull();
-    [background, foreground] = colors!.split("|");
-    expect(background).toBe("rgb(19, 50, 60)");
-  } else {
-    background = await row.evaluate((element) => getComputedStyle(element).backgroundColor);
-    foreground = await timestamp.evaluate((element) => getComputedStyle(element).color);
-  }
+  const background = await row.evaluate((element) => getComputedStyle(element).backgroundColor);
+  const foreground = await timestamp.evaluate((element) => getComputedStyle(element).color);
   expect(contrastRatio(hex(background), hex(foreground))).toBeGreaterThanOrEqual(2.5);
 }
 
@@ -152,7 +129,9 @@ test("keeps plugin workspace timestamps readable on state surfaces and honors ov
     await page.mouse.move(0, 0);
     await expect(selectedRow).toHaveCSS("background-color", "rgb(33, 58, 66)");
     await expectTimestampContrast(selectedRow);
-    await expectTimestampContrast(hoveredRow, true);
+    await hoveredRow.hover();
+    await expect(hoveredRow).toHaveCSS("background-color", "rgb(19, 50, 60)");
+    await expectTimestampContrast(hoveredRow);
 
     await selectTheme(page, "Solarized Dark Custom");
     await openAgentRoute(page, selected);
