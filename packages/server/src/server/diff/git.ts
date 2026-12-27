@@ -1,3 +1,4 @@
+import { awaitLater } from "../../utils/await-later.js";
 import { createGitOutputFields } from "../../utils/git-output-fields.js";
 import { parseGitRevParsePath } from "../../utils/git-rev-parse-path.js";
 import { readGitInputs } from "./inputs.js";
@@ -500,11 +501,13 @@ async function prepareWorktreeComparison(input: {
   const specOptions: GitCommandOptions = { cwd, envOverlay: PATHSPEC_READ_ENV };
   const specTrackedPromise =
     !compare.ignoreWhitespace && !compare.commitPaths
-      ? readBundledTrackedDiff(
-          compare,
-          diffArguments(compare, comparisonBaseSha, headSha),
-          specOptions,
-          skipIdentities,
+      ? awaitLater(
+          readBundledTrackedDiff(
+            compare,
+            diffArguments(compare, comparisonBaseSha, headSha),
+            specOptions,
+            skipIdentities,
+          ),
         )
       : null;
   let privateIndex: Awaited<ReturnType<typeof prepareAllChangesIndex>> = null;
@@ -594,7 +597,7 @@ export async function listComparison(
     const resolvedRefs = new Map<string, string>(listOptions?.preResolvedRefs);
     const needUntracked = compare.head.kind === "worktree" && compare.base.kind !== "index";
     const untrackedPathsPromise = needUntracked
-      ? readUntrackedPaths({ cwd, envOverlay: PATHSPEC_READ_ENV })
+      ? awaitLater(readUntrackedPaths({ cwd, envOverlay: PATHSPEC_READ_ENV }))
       : null;
     let baseSha: string;
     let headSha: string;

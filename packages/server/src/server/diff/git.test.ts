@@ -1261,3 +1261,32 @@ test("resolveWorktreeRootAndRev resolves root and SHA together and falls back on
     await rm(cwd, { recursive: true, force: true });
   }
 });
+
+test("a failed untracked read rejects the comparison without an unhandled rejection", async () => {
+  const cwd = await mkdtemp(join(tmpdir(), "paseo-failed-untracked-"));
+  const git = (...args: string[]) => execFileSync("git", args, { cwd });
+  const unhandled: unknown[] = [];
+  const onUnhandled = (reason: unknown) => unhandled.push(reason);
+  process.on("unhandledRejection", onUnhandled);
+  try {
+    git("init", "-b", "main");
+    git("config", "user.email", "test@example.com");
+    git("config", "user.name", "Test");
+    git("-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "base");
+    // `git ls-files` rejects this index while the slower ref lookups still succeed.
+    await writeFile(join(cwd, ".git", "index"), "not an index");
+    await expect(
+      listComparison({
+        cwd,
+        base: { kind: "rev", rev: "HEAD" },
+        head: { kind: "worktree" },
+        mergeBase: true,
+        highlight: false,
+      }),
+    ).rejects.toThrow();
+    expect(unhandled).toEqual([]);
+  } finally {
+    process.off("unhandledRejection", onUnhandled);
+    await rm(cwd, { recursive: true, force: true });
+  }
+});

@@ -1,3 +1,4 @@
+import { awaitLater } from "./await-later.js";
 import {
   resolveBaseRefBranch,
   resolveBaseRefInput,
@@ -3347,12 +3348,14 @@ async function collectCheckoutSnapshotFacts(
   };
 
   const pushTargetPromise = storedBranchName
-    ? resolvePushTarget({
-        cwd,
-        storedBranchName,
-        paseoWorktree,
-        context: configContext,
-      })
+    ? awaitLater(
+        resolvePushTarget({
+          cwd,
+          storedBranchName,
+          paseoWorktree,
+          context: configContext,
+        }),
+      )
     : null;
   let pullRequestLookupTarget = await resolveFactsPullRequestLookupTarget({
     cwd,

@@ -1,4 +1,5 @@
 import { constants as bufferConstants } from "node:buffer";
+import { awaitLater } from "../../../../utils/await-later.js";
 import { assignTaskNotificationReplayIds } from "./task-notification-tool-call.js";
 import fs, { type FileHandle } from "node:fs/promises";
 import { setImmediate } from "node:timers/promises";
@@ -680,7 +681,7 @@ async function indexHistory(
   }
   const workflowEntriesByRunId = new Map<string, AsyncIterable<TranscriptEntry>>();
   const workflowEntries = [...workflowFiles.entries()];
-  const workflowsPromise = readWorkflows(sessionDirectory);
+  const workflowsPromise = awaitLater(readWorkflows(sessionDirectory));
   await runBounded(workflowEntries, INDEX_CONCURRENCY, async ([runId, files]) => {
     const fileLocations = await runBounded(files, INDEX_CONCURRENCY, async (file) => {
       const locs: WorkflowRecordLocation[] = [];
