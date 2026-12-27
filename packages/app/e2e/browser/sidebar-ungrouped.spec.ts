@@ -93,12 +93,18 @@ test.describe("Sidebar group: none", () => {
 
     // 2. The sorts under None, and Manual is not one of them: the stored Manual reads as Created.
     expect(await listOfferedSidebarSorts(page)).toEqual([
+      "name",
       "created",
       "lastPrompt",
       "status",
       "statusChange",
     ]);
     expect(await readSidebarSortValue(page)).toContain("Created");
+
+    await selectSidebarSort(page, "name");
+    await expectFlatListOrder(page, [first, second]);
+    await selectSidebarSort(page, "created");
+    await expectFlatListOrder(page, [second, first]);
 
     await first.client.sendAgentMessage(first.agentId, "Finish this turn again.");
     await first.client.waitForFinish(first.agentId, FINISH_MS);
@@ -123,7 +129,12 @@ test.describe("Sidebar group: none", () => {
     await expect(page.getByTestId("sidebar-project-workspace-list-scroll")).toBeVisible({
       timeout: 30_000,
     });
-    expect(await listOfferedSidebarSorts(page)).toEqual(["manual", "created", "lastPrompt"]);
+    expect(await listOfferedSidebarSorts(page)).toEqual([
+      "manual",
+      "name",
+      "created",
+      "lastPrompt",
+    ]);
     expect(await readSidebarSortValue(page)).toContain("Created");
 
     // ... and Status grouping offers no sort at all.

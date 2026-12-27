@@ -144,7 +144,10 @@ test("projects and pinned chats reorder while ordinary workspaces stay newest fi
   }
 });
 
-async function selectWorkspaceSort(page: Page, name: "Manual" | "Created" | "Last prompt") {
+async function selectWorkspaceSort(
+  page: Page,
+  name: "Manual" | "Name" | "Created" | "Last prompt",
+) {
   await page.getByLabel("Display preferences", { exact: true }).click();
   await page.getByRole("menuitem", { name: /^Sort/ }).click();
   await page.getByRole("menuitem", { name, exact: true }).click();
@@ -404,6 +407,34 @@ async function restorePreBetaOrder(page: Page, projectKey: string, workspaceKeys
   );
   await reconnectSidebar(page);
 }
+
+test("Name compares numbers by value, follows renames, and survives reload", async ({ page }) => {
+  test.setTimeout(120_000);
+  const seed = await seedWorkspace({ repoPrefix: "sidebar-name-sort-", title: "feature-10" });
+  try {
+    const newer = await seed.client.createWorkspace({
+      source: { kind: "directory", path: seed.repoPath, projectId: seed.projectId },
+      title: "Zebra",
+    });
+    if (!newer.workspace) throw new Error(newer.error ?? "Workspace creation failed");
+    await gotoAppShell(page);
+    await waitForSidebarHydration(page);
+    const oldId = `sidebar-workspace-row-${getServerId()}:${seed.workspaceId}`;
+    const newId = `sidebar-workspace-row-${getServerId()}:${newer.workspace.id}`;
+    const rows = page.locator(`[data-testid="${oldId}"], [data-testid="${newId}"]`);
+    await expect.poll(() => rowTestIds(rows)).toEqual([newId, oldId]);
+    await selectWorkspaceSort(page, "Name");
+    await expect.poll(() => rowTestIds(rows)).toEqual([oldId, newId]);
+    await seed.client.setWorkspaceTitle(newer.workspace.id, "Feature-2");
+    await expect.poll(() => rowTestIds(rows)).toEqual([newId, oldId]);
+    await seed.client.setWorkspaceTitle(seed.workspaceId, "feature-1");
+    await expect.poll(() => rowTestIds(rows)).toEqual([oldId, newId]);
+    await reconnectSidebar(page);
+    await expect.poll(() => rowTestIds(rows)).toEqual([oldId, newId]);
+  } finally {
+    await seed.cleanup();
+  }
+});
 
 test("Manual restores pre-beta order and keeps drag order across sorting and reloads", async ({
   page,

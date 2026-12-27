@@ -1458,6 +1458,7 @@ export const fr: TranslationResources = {
       heading: "Affichage",
       sort: {
         label: "Tri",
+        name: "Nom",
         created: "Création",
         manual: "Manuel",
         lastPrompt: "Dernier prompt",

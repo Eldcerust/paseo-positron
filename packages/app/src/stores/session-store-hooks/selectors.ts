@@ -5,6 +5,7 @@ import {
   type WorkspaceStructure,
   type WorkspaceStructureProject,
 } from "@/projects/workspace-structure";
+import type { WorkspaceTitleSource } from "@/hooks/use-settings";
 import { resolveWorkspaceMapKeyByIdentity } from "@/utils/workspace-identity";
 import type { ProjectDescriptor, WorkspaceDescriptor } from "../session-store";
 
@@ -168,6 +169,7 @@ export function selectWorkspaceStructure(
   state: SessionsSnapshot,
   serverIds: readonly string[],
   workspaceSort?: WorkspaceSort,
+  workspaceTitleSource?: WorkspaceTitleSource,
 ): WorkspaceStructure {
   const sessions: Array<{
     serverId: string;
@@ -194,7 +196,7 @@ export function selectWorkspaceStructure(
     return EMPTY_WORKSPACE_STRUCTURE;
   }
 
-  return buildWorkspaceStructure({ sessions, workspaceSort });
+  return buildWorkspaceStructure({ sessions, workspaceSort, workspaceTitleSource });
 }
 
 function shallowEqualStringArray(a: readonly string[], b: readonly string[]): boolean {
@@ -234,6 +236,7 @@ function isWorkspaceStructureProjectEqual(
 export function createWorkspaceStructureSelector(
   serverIds: readonly string[],
   workspaceSort?: WorkspaceSort,
+  workspaceTitleSource?: WorkspaceTitleSource,
 ): (state: SessionsSnapshot) => WorkspaceStructure {
   let previousInputs: Array<{
     workspaces: Map<string, WorkspaceDescriptor> | undefined;
@@ -259,7 +262,7 @@ export function createWorkspaceStructureSelector(
     }
 
     previousInputs = inputs;
-    const next = selectWorkspaceStructure(state, serverIds, workspaceSort);
+    const next = selectWorkspaceStructure(state, serverIds, workspaceSort, workspaceTitleSource);
     const previousProjects = previousStructure?.projects;
     const previousByKey =
       previousProjects && previousProjects.length > 0

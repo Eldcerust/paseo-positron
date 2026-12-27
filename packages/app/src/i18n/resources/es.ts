@@ -1464,6 +1464,7 @@ export const es: TranslationResources = {
       heading: "Visualización",
       sort: {
         label: "Orden",
+        name: "Nombre",
         created: "Creación",
         manual: "Manual",
         lastPrompt: "Último prompt",

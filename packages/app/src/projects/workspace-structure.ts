@@ -1,4 +1,9 @@
-import type { ProjectDescriptor, WorkspaceDescriptor } from "@/stores/session-store";
+import type { WorkspaceTitleSource } from "@/hooks/use-settings";
+import {
+  resolveWorkspaceBranch,
+  type ProjectDescriptor,
+  type WorkspaceDescriptor,
+} from "@/stores/session-store";
 import { projectDisplayNameFromProjectId } from "@/utils/project-display-name";
 import { compareNames, compareText } from "@/utils/collation";
 
@@ -33,7 +38,7 @@ interface WorkspaceStructureSession {
   workspaces: Iterable<WorkspaceDescriptor>;
 }
 
-export type WorkspaceSort = "manual" | "created" | "lastPrompt";
+export type WorkspaceSort = "manual" | "name" | "created" | "lastPrompt";
 
 interface WorkspaceSortItem {
   workspaceName: string;
@@ -60,6 +65,8 @@ interface ProjectDraft {
 export function buildWorkspaceStructure(input: {
   sessions: WorkspaceStructureSession[];
   workspaceSort?: WorkspaceSort;
+  /** What rows show as their title, which the Name sort orders by. */
+  workspaceTitleSource?: WorkspaceTitleSource;
 }): WorkspaceStructure {
   const byProject = new Map<string, ProjectDraft>();
   const sessionProjects: Array<{ serverId: string; projects: ProjectDescriptor[] }> = [];
@@ -119,14 +126,12 @@ export function buildWorkspaceStructure(input: {
       }
       target.push({
         sortTime: workspaceSortTime(workspace, input.workspaceSort),
-        workspaceName: workspace.name,
+        workspaceName: resolveWorkspaceSortName(workspace, input),
         workspaceKey: `${keyPrefix}${workspace.id}`,
       });
     }
   }
-  const compareWorkspaces = input.workspaceSort
-    ? compareWorkspaceTimes
-    : compareWorkspaceStructureItems;
+  const compareWorkspaces = resolveWorkspaceComparator(input.workspaceSort);
 
   const projects: WorkspaceStructureProject[] = [];
   for (const draft of byProject.values()) {
@@ -147,6 +152,22 @@ export function buildWorkspaceStructure(input: {
     projects,
     unownedWorkspaceKeys: extractSortedWorkspaceKeys(unownedWorkspaces, compareWorkspaces),
   };
+}
+
+function resolveWorkspaceSortName(
+  workspace: WorkspaceDescriptor,
+  input: { workspaceSort?: WorkspaceSort; workspaceTitleSource?: WorkspaceTitleSource },
+): string {
+  if (input.workspaceSort !== "name" || input.workspaceTitleSource !== "branch") {
+    return workspace.name;
+  }
+  return resolveWorkspaceBranch(workspace) ?? workspace.name;
+}
+
+function resolveWorkspaceComparator(sort: WorkspaceSort | undefined) {
+  return sort === undefined || sort === "name"
+    ? compareWorkspaceStructureItems
+    : compareWorkspaceTimes;
 }
 
 function extractSortedWorkspaceKeys(

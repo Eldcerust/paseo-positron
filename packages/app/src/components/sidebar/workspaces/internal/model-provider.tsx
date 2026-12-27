@@ -26,6 +26,7 @@ import {
   useSidebarSelectedWorkspace,
   useSidebarWorkspaceHighlightEnabled,
 } from "@/components/sidebar/sidebar-selected-workspace";
+import { useAppSettings } from "@/hooks/use-settings";
 import { usePinnedSidebarKeys } from "@/hooks/use-sidebar-pins";
 import { useSidebarWorkspaceEntries } from "@/hooks/use-sidebar-workspace-entries";
 import {
@@ -443,6 +444,7 @@ function useSidebarFilteredData(options: {
   const showBackground = useSidebarViewStore((state) => state.showBackground);
   const groupMode = useSidebarViewStore((state) => state.groupMode);
   const workspaceSort = useSidebarViewStore((state) => state.workspaceSort);
+  const { workspaceTitleSource } = useAppSettings().settings;
   const labelFilter = useSidebarViewStore((state) => state.labelFilter);
   const projectFilters = useSidebarViewStore((state) => state.projectFilters);
   const hostFilters = useSidebarViewStore((state) => state.hostFilters);
@@ -584,6 +586,7 @@ function useSidebarFilteredData(options: {
     list,
     groupMode,
     workspaceSort,
+    workspaceTitleSource,
     hasActiveHostFilter,
     hasActiveProjectFilter,
     hasActiveLabelFilter,
@@ -797,6 +800,7 @@ function SidebarVisualProducerCore({
           projectNamesByViewKey: data.list.projectNamesByViewKey,
           groupMode: data.groupMode,
           workspaceSort: data.workspaceSort,
+          workspaceTitleSource: data.workspaceTitleSource,
           workspaceSortSupported: data.list.workspaceSortSupported,
           pinnedCollapsed: data.pinnedCollapsed,
           workspacesCollapsed: data.workspacesCollapsed,
@@ -834,6 +838,7 @@ function SidebarVisualProducerCore({
       data.pinnedKeys,
       data.pinnedWorkspaceOrder,
       data.workspaceSort,
+      data.workspaceTitleSource,
       data.workspacesCollapsed,
       effectiveExpanded,
       hasActiveFilter,
@@ -917,6 +922,7 @@ function SidebarShortcutProducer({ stores }: { stores: SidebarModelStores }): nu
           projectNamesByViewKey: data.list.projectNamesByViewKey,
           groupMode: data.groupMode,
           workspaceSort: data.workspaceSort,
+          workspaceTitleSource: data.workspaceTitleSource,
           workspaceSortSupported: data.list.workspaceSortSupported,
           pinnedCollapsed: data.pinnedCollapsed,
           workspacesCollapsed: data.workspacesCollapsed,
@@ -939,6 +945,7 @@ function SidebarShortcutProducer({ stores }: { stores: SidebarModelStores }): nu
       data.pinnedKeys,
       data.pinnedWorkspaceOrder,
       data.workspaceSort,
+      data.workspaceTitleSource,
       data.workspacesCollapsed,
       stores.shortcutStore,
       t,

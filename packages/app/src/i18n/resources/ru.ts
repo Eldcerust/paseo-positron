@@ -1452,6 +1452,7 @@ export const ru: TranslationResources = {
       heading: "Отображение",
       sort: {
         label: "Сортировка",
+        name: "Название",
         created: "Дата создания",
         manual: "Вручную",
         lastPrompt: "Последний запрос",
