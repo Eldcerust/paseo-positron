@@ -15,11 +15,12 @@ const FINISH_MS = 20_000;
 
 async function seedFinishedWorkspace(title: string): Promise<MockAgentWorkspace> {
   const workspace = await seedMockAgentWorkspace({
-    // The Name sort orders by this directory name.
-    repoPrefix: `sidebar-ungrouped-${title.toLowerCase()}-`,
+    repoPrefix: "sidebar-ungrouped-",
     title,
     initialPrompt: "Finish this turn.",
   });
+  // Untitled workspaces are all named after the branch, so the Name sort would tie.
+  await workspace.client.setWorkspaceTitle(workspace.workspaceId, title);
   await workspace.client.waitForFinish(workspace.agentId, FINISH_MS);
   return workspace;
 }
