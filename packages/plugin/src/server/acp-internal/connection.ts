@@ -3493,7 +3493,10 @@ const JSON_VALUE_SCHEMA = z.json();
 
 export function jsonValue(value: unknown): JsonValue {
   if (isJsonValue(value)) return value;
-  return JSON_VALUE_SCHEMA.parse(value);
+  const parsed = JSON_VALUE_SCHEMA.parse(value);
+  // Zod accepts circular values, which JSON cannot represent.
+  JSON.stringify(parsed);
+  return parsed;
 }
 
 export function jsonRecord(value: unknown): Record<string, ReturnType<typeof jsonValue>> {
