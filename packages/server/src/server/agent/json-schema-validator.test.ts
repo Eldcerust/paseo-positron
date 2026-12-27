@@ -547,9 +547,9 @@ describe("compileJsonSchema", () => {
   });
 
   it("throws for missing $ref and anchor inside root and nested $id scopes", () => {
-    expect(() =>
-      compileJsonSchema({ $id: "https://example.com/root", $ref: "nope.json" }),
-    ).toThrow("can't resolve reference nope.json from id https://example.com/root");
+    expect(() => compileJsonSchema({ $id: "https://example.com/root", $ref: "nope.json" })).toThrow(
+      "can't resolve reference nope.json from id https://example.com/root",
+    );
     expect(() =>
       compileJsonSchema({
         $id: "https://example.com/root",

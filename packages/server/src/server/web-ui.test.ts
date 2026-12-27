@@ -522,7 +522,14 @@ describe("daemon web UI route module", () => {
   });
 
   test("caches hashed static assets with Content-Length and invalidates on file change", async () => {
-    const assetPath = path.join(distDir, "_expo", "static", "js", "web", "index-abc123def4567890.js");
+    const assetPath = path.join(
+      distDir,
+      "_expo",
+      "static",
+      "js",
+      "web",
+      "index-abc123def4567890.js",
+    );
     const app = createApp({ enabled: true, distDir });
 
     const first = await request(app, "GET", "/_expo/static/js/web/index-abc123def4567890.js");

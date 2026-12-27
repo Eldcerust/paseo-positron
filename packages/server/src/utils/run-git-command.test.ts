@@ -740,4 +740,3 @@ describe("runGitCommand", () => {
     },
   );
 });
-

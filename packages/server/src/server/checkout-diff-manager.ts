@@ -64,9 +64,7 @@ export class CheckoutDiffManager {
       cwd,
       base: { kind: "rev" as const, rev: baseRef },
       checkoutBase:
-        compare.mode === "uncommitted"
-          ? undefined
-          : { compare, paseoHome: this.paseoHome },
+        compare.mode === "uncommitted" ? undefined : { compare, paseoHome: this.paseoHome },
       head:
         compare.mode === "base"
           ? ({ kind: "rev" as const, rev: "HEAD" } as const)
@@ -259,10 +257,7 @@ function exceedsStructuredJsonUpperBound(files: ParsedDiffFile[]): boolean {
   return false;
 }
 
-function legacySnapshotOneShot(
-  cwd: string,
-  files: ParsedDiffFile[],
-): CheckoutDiffSnapshotPayload {
+function legacySnapshotOneShot(cwd: string, files: ParsedDiffFile[]): CheckoutDiffSnapshotPayload {
   if (!exceedsStructuredJsonUpperBound(files)) {
     return { cwd, files, error: null };
   }

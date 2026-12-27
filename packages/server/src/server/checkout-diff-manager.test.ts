@@ -370,14 +370,19 @@ test("one-shot read skips watchers and identity hashing while matching subscribe
     expect(metrics.commands.some((c) => c.args[0] === "check-attr")).toBe(false);
     expect(metrics.commands.some((c) => c.args[0] === "hash-object")).toBe(false);
     expect(metrics.commands.some((c) => c.args.includes("--no-index"))).toBe(false);
-    expect(metrics.commands.filter((c) => c.args[0] === "rev-parse" && c.args.includes("HEAD^{commit}")))
-      .toHaveLength(1);
-    expect(metrics.commands.filter((c) => c.args[0] === "ls-files" && c.args.includes("--others")))
-      .toHaveLength(1);
+    expect(
+      metrics.commands.filter((c) => c.args[0] === "rev-parse" && c.args.includes("HEAD^{commit}")),
+    ).toHaveLength(1);
+    expect(
+      metrics.commands.filter((c) => c.args[0] === "ls-files" && c.args.includes("--others")),
+    ).toHaveLength(1);
     expect(metrics.commands.some((c) => c.args[0] === "cat-file")).toBe(false);
 
     // Must match subscribe() output byte-for-byte
-    const sub = await manager.subscribe({ cwd: subDir, compare: { mode: "uncommitted" } }, () => {});
+    const sub = await manager.subscribe(
+      { cwd: subDir, compare: { mode: "uncommitted" } },
+      () => {},
+    );
     try {
       expect(watchRequests).toBe(1);
       expect(oneShot).toEqual(sub.initial);
@@ -398,4 +403,3 @@ test("one-shot read skips watchers and identity hashing while matching subscribe
     await rm(nonRepo, { recursive: true, force: true });
   }
 }, 30_000);
-
