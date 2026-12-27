@@ -79,8 +79,10 @@ const runtimeImportPath = relative(dirname(output), runtimeSchemaMetadata)
   .split(sep)
   .join("/");
 // Uses getpaseo/zod-aot v0.21.9-paseo.1 (dedupe + lazy) until upstream PRs wakita181009/zod-aot#330, #331, #332 land.
-// Split the validators across modules so no generated C unit exhausts the compiler's memory.
-const VALIDATORS_PER_MODULE = 24;
+// Split the validators across modules so no generated C unit exhausts Porffor's compiler memory.
+// Each module repeats the helpers it shares with others, and Bun AOT hangs on the CLI chunk that
+// bundles them all, so its build keeps one module.
+const VALIDATORS_PER_MODULE = process.env.PASEO_AOT_BUILD === "1" ? schemas.length : 24;
 const sessionMessageValidators = [
   "export const SessionOutboundMessageValidators = {",
   ...sessionTags.map((tag, index) => `  ${JSON.stringify(tag)}: ${sessionExport(index)},`),
