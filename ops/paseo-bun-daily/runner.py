@@ -159,6 +159,7 @@ def release_info(tag):
 def release(commit, version, assets):
     tag = f"bun-daily-v{version}-{commit[:12]}"
     info = release_info(tag)
+    uploading = not info or info["draft"]
     if info and (info["target_commitish"] != commit or not info["prerelease"]):
         raise RuntimeError("Existing release has a different target or channel")
     if not info:
@@ -180,7 +181,7 @@ def release(commit, version, assets):
             f"Linux x64 desktop and CLI built from {commit}. "
             "Bun native AOT, Elysia and Tauri v2. Verify the matching SHA-256 file before use.",
         )
-    if not info or info["draft"]:
+    if uploading:
         run("gh", "release", "upload", tag, "-R", FORK, "--clobber", *map(str, assets))
         info = release_info(tag)
         if not info or info["target_commitish"] != commit or not info["draft"]:
@@ -200,6 +201,13 @@ def release(commit, version, assets):
         raise RuntimeError("Release was not published as expected")
     if {a["name"] for a in info["assets"]} != {p.name for p in assets}:
         raise RuntimeError("Published asset set incomplete")
+    if uploading:
+        if {a["name"]: a["digest"] for a in info["assets"]} != {
+            p.name: d for p, d in assets.items()
+        }:
+            raise RuntimeError("Published asset digests do not match local files")
+    else:
+        print(f"Keeping the existing release for {commit[:12]}", flush=True)
     ref = run(
         "git",
         "ls-remote",

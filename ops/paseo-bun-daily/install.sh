@@ -13,7 +13,9 @@ test -r "$HOME/paseo-plugins/pill-hub/client/strip.ts"
 pkg-config --exists gtk+-3.0 webkit2gtk-4.1 openssl
 install -d -m 700 "$base" "$state"
 mkdir -p "$units"
-install -m 600 runner.py sandbox.py merge.py telegram_notify.py tools.json build.sh verify.sh README.md "$base/"
+install -m 600 runner.py publish_local.py sandbox.py merge.py telegram_notify.py tools.json build.sh verify.sh README.md "$base/"
+git rev-parse --show-toplevel > "$base/checkout"
+chmod 600 "$base/checkout"
 install -m 644 paseo-bun-daily.{service,timer} "$units/"
 systemctl --user daemon-reload
 systemctl --user enable --now paseo-bun-daily.timer

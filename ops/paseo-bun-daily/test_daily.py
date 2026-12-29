@@ -1,11 +1,13 @@
 import datetime as dt
 import json
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 import merge
+import publish_local
 import runner
 import telegram_notify
 from merge import git
@@ -315,6 +317,87 @@ class DailyTest(unittest.TestCase):
                 [call.args[2] for call in run.call_args_list if call.args[0] == "gh"],
                 ["upload", "edit"],
             )
+
+    def setup_local(self):
+        self.setup_remote()
+        git(self.repo, "restore", "client.ts")
+        git(self.repo, "remote", "add", "origin", str(self.remote))
+        registered = self.root / "checkout"
+        registered.write_text(str(self.repo) + "\n")
+        self.enterContext(patch.object(publish_local, "CHECKOUT", registered))
+        self.bun = self.root / "bun"
+        self.bun.write_text(
+            '#!/bin/sh\ntest "$*" = "run test:bun" && touch ../smoked\n'
+        )
+        self.bun.chmod(0o700)
+
+    def test_local_build_publishes_verified_pair(self):
+        self.setup_local()
+        self.assets.return_value = {Path("desktop"): "digest", Path("cli"): "digest"}
+        publish_local.publish(self.repo, self.bun)
+        self.assertTrue((self.root / "smoked").exists())
+        self.release.assert_called_once_with(
+            self.private, "0.23.0", self.assets.return_value
+        )
+        self.assertFalse(runner.read("baseline.json"))
+
+    def test_local_build_skips_other_checkouts_branches_and_dirty_trees(self):
+        self.setup_local()
+        publish_local.publish(self.root, self.bun)
+        git(self.repo, "switch", "-q", "-c", "dev")
+        publish_local.publish(self.repo, self.bun)
+        git(self.repo, "switch", "-q", "main")
+        self.line.write_text("work in progress")
+        publish_local.publish(self.repo, self.bun)
+        self.assets.assert_not_called()
+        self.release.assert_not_called()
+
+    def test_local_build_rejects_failed_smoke_and_changed_archives(self):
+        self.setup_local()
+        with self.assertRaises(subprocess.CalledProcessError):
+            publish_local.publish(self.repo, "/usr/bin/false")
+        self.assets.side_effect = [
+            {Path("desktop"): "first"},
+            {Path("desktop"): "second"},
+        ]
+        with self.assertRaisesRegex(RuntimeError, "Build changed"):
+            publish_local.publish(self.repo, self.bun)
+        self.release.assert_not_called()
+
+    def test_local_build_requires_matching_private_main(self):
+        self.setup_local()
+        with patch.object(
+            runner,
+            "remote_main",
+            side_effect=[self.upstream, self.private, self.upstream],
+        ):
+            with self.assertRaisesRegex(RuntimeError, "must match"):
+                publish_local.publish(self.repo, self.bun)
+            with self.assertRaisesRegex(RuntimeError, "advanced"):
+                publish_local.publish(self.repo, self.bun)
+        self.release.assert_not_called()
+
+    def test_release_keeps_existing_assets(self):
+        published = {
+            "target_commitish": self.private,
+            "prerelease": True,
+            "draft": False,
+            "assets": [{"name": "cli.tar.gz", "digest": "sha256:original"}],
+            "html_url": "local",
+        }
+        with (
+            patch.object(runner, "release_info", return_value=published),
+            patch.object(
+                runner, "run", return_value=self.private + " refs/tags/example"
+            ) as run,
+        ):
+            self.assertEqual(
+                runner.release(
+                    self.private, "0.23.0", {Path("cli.tar.gz"): "sha256:rebuilt"}
+                ),
+                "local",
+            )
+            self.assertEqual([call.args[0] for call in run.call_args_list], ["git"])
 
     def test_public_repo_is_rejected(self):
         self.enterContext(

@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { cpSync, readFileSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
+import { cpSync, existsSync, readFileSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
 import { createHash } from "node:crypto";
+import { homedir } from "node:os";
 import path from "node:path";
 
 const root = path.resolve(import.meta.dir, "..");
@@ -86,3 +87,17 @@ writeFileSync(
   `${createHash("sha256").update(readFileSync(archivePath)).digest("hex")}  ${archive}\n`,
 );
 console.log(`Desktop distribution: ${archivePath}`);
+
+// The installed host runner owns publication. Sandboxed builds have their own
+// empty home and publish only after the outer runner verifies the full build.
+if (
+  process.platform === "linux" &&
+  process.arch === "x64" &&
+  process.env.PASEO_BUN_LOCAL_ONLY !== "1"
+) {
+  const host = path.join(homedir(), ".local/share/paseo-bun-daily");
+  const checkout = path.join(host, "checkout");
+  if (existsSync(checkout) && readFileSync(checkout, "utf8").trim() === root) {
+    run("/usr/bin/python3", ["-B", path.join(host, "publish_local.py"), process.execPath]);
+  }
+}
