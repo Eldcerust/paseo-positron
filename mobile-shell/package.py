@@ -3,7 +3,7 @@ from pathlib import Path
 app=Path('Payload/PaseoRust.app')
 exe=app/'PaseoRust'
 assert exe.stat().st_size>9_000_000
-info=dict(CFBundleIdentifier='sh.paseo.rust',CFBundleName='paseo-rust-ios',CFBundleDisplayName='Paseo Rust',CFBundlePackageType='APPL',CFBundleExecutable=exe.name,CFBundleVersion='14',CFBundleShortVersionString='0.1.13',CFBundleDevelopmentRegion='en',MinimumOSVersion='18.0',UIDeviceFamily=[1,2],CFBundleSupportedPlatforms=['iPhoneOS'],LSRequiresIPhoneOS=True,DTPlatformName='iphoneos',DTSDKName='iphoneos26.5',UILaunchScreen={},CFBundleIconFiles=['Icon60','Icon76','Icon83.5'],NSLocalNetworkUsageDescription='Connect to your Paseo daemon on the local network.',NSMicrophoneUsageDescription='Record voice commands in Paseo.',NSCameraUsageDescription='Scan a Paseo pairing code.',NSPhotoLibraryUsageDescription='Attach photos to messages.',NSAppTransportSecurity={'NSAllowsLocalNetworking':True},UISupportedInterfaceOrientations=['UIInterfaceOrientationPortrait','UIInterfaceOrientationLandscapeLeft','UIInterfaceOrientationLandscapeRight','UIInterfaceOrientationPortraitUpsideDown'])
+info=dict(CFBundleIdentifier='sh.paseo.rust',CFBundleName='paseo-rust-ios',CFBundleDisplayName='Paseo Rust',CFBundlePackageType='APPL',CFBundleExecutable=exe.name,CFBundleVersion='15',CFBundleShortVersionString='0.1.14',CFBundleDevelopmentRegion='en',MinimumOSVersion='18.0',UIDeviceFamily=[1,2],CFBundleSupportedPlatforms=['iPhoneOS'],LSRequiresIPhoneOS=True,DTPlatformName='iphoneos',DTSDKName='iphoneos26.5',UILaunchScreen={},CFBundleIconFiles=['Icon60','Icon76','Icon83.5'],NSLocalNetworkUsageDescription='Connect to your Paseo daemon on the local network.',NSMicrophoneUsageDescription='Record voice commands in Paseo.',NSCameraUsageDescription='Scan a Paseo pairing code.',NSPhotoLibraryUsageDescription='Attach photos to messages.',NSAppTransportSecurity={'NSAllowsLocalNetworking':True},UISupportedInterfaceOrientations=['UIInterfaceOrientationPortrait','UIInterfaceOrientationLandscapeLeft','UIInterfaceOrientationLandscapeRight','UIInterfaceOrientationPortraitUpsideDown'])
 info['NSSupportsLiveActivities']=True
 ext=app/'PlugIns/PaseoRuns.appex'
 widget={key:info[key] for key in ('CFBundleVersion','CFBundleShortVersionString','MinimumOSVersion','UIDeviceFamily','CFBundleSupportedPlatforms','CFBundleDevelopmentRegion','DTPlatformName','DTSDKName')}
@@ -16,7 +16,7 @@ for name,size in [('60@2x',120),('60@3x',180),('76@2x',152),('83.5@2x',167)]:
  subprocess.run(['magick','../packages/app/assets/images/icon.png','-resize',str(size)+'x'+str(size),str(app/('Icon'+name+'.png'))],check=True)
 (app/'Info.plist').write_bytes(plistlib.dumps(info,fmt=plistlib.FMT_BINARY))
 subprocess.run(['ldid','-S',str(exe)],check=True)
-out=Path('paseo-rust-ios-0.1.13.ipa')
+out=Path('paseo-rust-ios-0.1.14.ipa')
 with zipfile.ZipFile(out,'w',compression=zipfile.ZIP_DEFLATED) as z:
  for f in sorted(app.rglob('*')):
   if f.is_file(): z.write(f)

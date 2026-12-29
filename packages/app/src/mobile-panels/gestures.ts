@@ -1,4 +1,4 @@
-import { iosBridge } from "../utils/ios-bridge";
+import { mobileBridge } from "../utils/ios-bridge";
 import { bindSidebar } from "./ios-sidebar";
 import { useEffect, createContext, useContext, useRef, type RefObject, useCallback, useMemo } from "react";
 import { Platform } from "react-native";
@@ -125,7 +125,7 @@ export function useOpenAgentListGesture(enabled: boolean) {
   // Phone web keeps interior swipes for the page's horizontal scrollers; the wide overlay opens
   // from anywhere in the workspace.
   const isCompact = useIsCompactFormFactor();
-  const iosSidebar = Boolean(iosBridge) && isCompact;
+  const mobileSidebar = Boolean(mobileBridge) && isCompact;
   const openFromEdgeOnly = isWeb && isCompact;
   const horizontalScroll = useHorizontalScrollOptional();
   const { startedRevision, startPosition, touchStartX, touchStartY } = useGestureState();
@@ -134,7 +134,7 @@ export function useOpenAgentListGesture(enabled: boolean) {
   const gate = useGestureGate(enabled);
 
   useEffect(() => {
-    if (!iosSidebar || !enabled) return;
+    if (!mobileSidebar || !enabled) return;
     return bindSidebar({
       begin: () => {
         if (openGesturesBlocked.value) return -1;
@@ -151,13 +151,13 @@ export function useOpenAgentListGesture(enabled: boolean) {
         if (result) commit(result);
       },
     });
-  }, [iosSidebar, enabled, openGesturesBlocked, position, startPosition, width, beginGesture, updateGesture, cancelGesture, finishGesture, commit]);
+  }, [mobileSidebar, enabled, openGesturesBlocked, position, startPosition, width, beginGesture, updateGesture, cancelGesture, finishGesture, commit]);
 
   return useMemo(
     () =>
       Gesture.Pan()
         .withRef(leftOpenGestureRef)
-        .enabled(hasTouchScreen && !iosSidebar)
+        .enabled(hasTouchScreen && !mobileSidebar)
         .manualActivation(true)
         .onTouchesDown((event, stateManager) => {
           if (isMobilePanelGestureCurrent(motionState.value, startedRevision.value)) {
@@ -265,7 +265,7 @@ export function useOpenAgentListGesture(enabled: boolean) {
       horizontalScroll?.isAnyScrolledRight,
       leftOpenGestureRef,
       motionState,
-      iosSidebar,
+      mobileSidebar,
       openFromEdgeOnly,
       openGesturesBlocked,
       position,
@@ -299,9 +299,9 @@ export function useCloseAgentListGesture(enabled = true) {
   const gate = useGestureGate(enabled);
 
   const compact = useIsCompactFormFactor();
-  const iosSidebar = Boolean(iosBridge) && compact;
+  const mobileSidebar = Boolean(mobileBridge) && compact;
   useEffect(() => {
-    if (!iosSidebar || !enabled) return;
+    if (!mobileSidebar || !enabled) return;
     return bindSidebar({
       begin: () => {
         startPosition.value = position.value;
@@ -317,13 +317,13 @@ export function useCloseAgentListGesture(enabled = true) {
         if (result) commit(result);
       },
     }, -1);
-  }, [iosSidebar, enabled, position, startPosition, width, beginGesture, updateGesture, cancelGesture, finishGesture, commit]);
+  }, [mobileSidebar, enabled, position, startPosition, width, beginGesture, updateGesture, cancelGesture, finishGesture, commit]);
 
   const gesture = useMemo(
     () =>
       Gesture.Pan()
         .withRef(leftCloseGestureRef)
-        .enabled(hasTouchScreen && !iosSidebar)
+        .enabled(hasTouchScreen && !mobileSidebar)
         .manualActivation(true)
         .onTouchesDown((event, stateManager) => {
           if (isMobilePanelGestureCurrent(motionState.value, startedRevision.value)) {
@@ -423,7 +423,7 @@ export function useCloseAgentListGesture(enabled = true) {
       commit,
       gate,
       hasTouchScreen,
-      iosSidebar,
+      mobileSidebar,
       finishGesture,
       leftCloseGestureRef,
       motionState,

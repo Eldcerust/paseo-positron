@@ -1,4 +1,7 @@
+#[cfg(target_os = "android")]
+mod android;
 mod cache;
+#[cfg(target_os = "ios")]
 mod notifications;
 use cache::{Bundle, cache};
 use rusqlite::Connection;
@@ -18,12 +21,18 @@ async fn plugin_cache(
     .await
     .map_err(|e| e.to_string())?
 }
-#[tauri::command]
-fn copy_link_url(app: tauri::AppHandle, url: String, menu: Option<bool>) -> Result<(), String> {
-    let parsed = tauri::Url::parse(&url).map_err(|e| e.to_string())?;
+fn validate_link(url: &str) -> Result<(), String> {
+    let parsed = tauri::Url::parse(url).map_err(|e| e.to_string())?;
     if !matches!(parsed.scheme(), "https" | "http") {
         return Err("Unsupported URL".into());
     }
+    Ok(())
+}
+
+#[cfg(target_os = "ios")]
+#[tauri::command]
+fn copy_link_url(app: tauri::AppHandle, url: String, menu: Option<bool>) -> Result<(), String> {
+    validate_link(&url)?;
     let value = std::ffi::CString::new(url).map_err(|e| e.to_string())?;
     unsafe extern "C" {
         fn copy_link(url: *const std::ffi::c_char);
@@ -41,27 +50,40 @@ fn copy_link_url(app: tauri::AppHandle, url: String, menu: Option<bool>) -> Resu
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "android")]
+    let builder = builder
+        .plugin(android::links())
+        .invoke_handler(tauri::generate_handler![
+            android::copy_link_url,
+            plugin_cache,
+            preference
+        ]);
+    #[cfg(target_os = "ios")]
+    let builder = builder.invoke_handler(tauri::generate_handler![
+        notifications::ios_notify,
+        notifications::ios_runs,
+        notifications::take_ios_tap,
+        plugin_cache,
+        copy_link_url,
+        preference
+    ]);
+    builder
         .setup(|app| {
+            #[cfg(target_os = "ios")]
             notifications::install(app.handle().clone());
             let window =
                 tauri::WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?;
             #[cfg(target_os = "ios")]
+            let window = window.with_input_accessory_view_builder(|_| None);
+            #[cfg(target_os = "android")]
+            let window = window.initialization_script("window.__PASEO_ANDROID__=true;");
             let window = window
-                .with_input_accessory_view_builder(|_| None)
                 .initialization_script(include_str!("../../ios-interactions.js"))
                 .initialization_script(include_str!("../../pill-gestures.js"));
             window.build()?;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![
-            notifications::ios_notify,
-            notifications::ios_runs,
-            notifications::take_ios_tap,
-            plugin_cache,
-            copy_link_url,
-            preference
-        ])
         .run(tauri::generate_context!())
         .expect("Paseo startup failed");
 }

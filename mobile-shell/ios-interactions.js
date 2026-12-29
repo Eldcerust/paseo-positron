@@ -1,6 +1,6 @@
 (() => {
   if (window.__paseoLinkHandler) return;
-  window.__paseoLinkHandler = '0.1.4';
+  window.__paseoLinkHandler = true;
   const style = document.createElement('style');
   style.textContent = `
     :is(a[href^="http" i],[data-rchref],[data-bclinkhref]), :is(a[href^="http" i],[data-rchref],[data-bclinkhref]) * {
@@ -18,7 +18,7 @@
   function layout() {
     const root = document.documentElement;
     if (!root) return;
-    if (!viewport || viewport.scale !== 1 || innerHeight - viewport.height < 80) {
+    if (window.__PASEO_ANDROID__ || !viewport || viewport.scale !== 1 || innerHeight - viewport.height < 80) {
       root.removeAttribute('data-paseo-keyboard');
       return;
     }
@@ -62,16 +62,24 @@
     start = link && e.touches.length === 1 ? {...link, finger:e.touches[0]} : null;
     clearTimeout(timer);
     if (start) {
-      if (e.cancelable) e.preventDefault();
+      // Preserve native scrolling when a drag starts on a link.
       e.stopImmediatePropagation();
       window.getSelection()?.removeAllRanges();
       timer=setTimeout(()=>{ if (start?.node.isConnected) {start.shown=true;show(start);} },450);
     }
   }, {capture:true, passive:false});
   window.addEventListener('touchmove', e => {
-    if (start && (e.touches.length !== 1 || Math.hypot(e.touches[0].clientX-start.finger.clientX,e.touches[0].clientY-start.finger.clientY)>9)) start=null;
+    if (start && (e.touches.length !== 1 || Math.hypot(e.touches[0].clientX-start.finger.clientX,e.touches[0].clientY-start.finger.clientY)>9)) {
+      recent = {node:start.node,at:performance.now()};
+      clearTimeout(timer);
+      start=null;
+    }
   }, {capture:true,passive:true});
-  window.addEventListener('touchcancel',()=>{start=null},true);
+  window.addEventListener('touchcancel',()=>{
+    if (start) recent={node:start.node,at:performance.now()};
+    clearTimeout(timer);
+    start=null;
+  },true);
   window.addEventListener('touchend', e => {
     const link = start;
     start = null;

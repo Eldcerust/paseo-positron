@@ -1,0 +1,12 @@
+set -eu
+umask 077
+store=${PASEO_KEY_DIR:-"$HOME/.local/share/paseo-mobile-signing"}
+mkdir -p "$store"
+if [ ! -e "$store/release.p12" ] && [ ! -e "$store/pass" ]; then
+  openssl rand -hex 32 >"$store/pass"
+  keytool -genkeypair -storetype PKCS12 -keystore "$store/release.p12" -storepass:file "$store/pass" -alias paseo -keyalg RSA -keysize 3072 -validity 10000 -dname "CN=Paseo Rust local builds"
+fi
+file=${1:?Specify the unsigned apk}
+out=${2:?Specify the signed apk}
+apksigner sign --ks "$store/release.p12" --ks-key-alias paseo --ks-pass file:"$store/pass" --out "$out" "$file"
+apksigner verify --verbose "$out"

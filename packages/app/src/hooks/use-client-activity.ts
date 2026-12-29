@@ -1,4 +1,4 @@
-import { iosBridge, subscribeIosActivity } from "../utils/ios-bridge";
+import { mobileBridge, subscribeIosActivity } from "../utils/ios-bridge";
 import { useEffect, useRef } from "react";
 import { AppState } from "react-native";
 import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
@@ -49,7 +49,7 @@ export function useClientActivity({
           clientRef.current.sendHeartbeat(payload);
         },
       },
-      deviceType: isWeb && !iosBridge ? "web" : "mobile",
+      deviceType: isWeb && !mobileBridge ? "web" : "mobile",
       initialFocusedAgentId: focusedAgentId,
       initialFocusedTerminalId: focusedTerminalId,
       initialAppVisible: AppState.currentState === "active",

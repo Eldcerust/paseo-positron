@@ -1,11 +1,14 @@
-export const iosBridge = (globalThis as typeof globalThis & {
+export const mobileBridge = (globalThis as typeof globalThis & {
   __TAURI_INTERNALS__?: {
     invoke<T>(name: string, args?: Record<string, unknown>): Promise<T>;
   };
 }).__TAURI_INTERNALS__;
 
+export const iosBridge = (globalThis as typeof globalThis & {__PASEO_ANDROID__?: boolean}).__PASEO_ANDROID__
+  ? undefined : mobileBridge;
+
 export function subscribeIosActivity(update: (active: boolean) => void) {
-  if (!iosBridge || typeof window === "undefined") return () => {};
+  if (!mobileBridge || typeof window === "undefined") return () => {};
   const activity = (event: Event) => update((event as CustomEvent<boolean>).detail);
   const online = () => {
     if (!document.hidden) update(true);

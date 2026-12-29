@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Text, View } from "react-native";
-import * as Clipboard from "expo-clipboard";
+import { copyLink } from "@/utils/copy-link";
 import * as QRCode from "qrcode";
 import { SvgXml } from "react-native-svg";
 import { useMutation } from "@tanstack/react-query";
@@ -111,7 +111,7 @@ export function PairDeviceSection({ serverId, onClose, onOpenPassword }: PairDev
 
   const handleCopyLink = useCallback(async () => {
     if (!pairingQuery.data?.url) return;
-    await Clipboard.setStringAsync(pairingQuery.data.url);
+    await copyLink(pairingQuery.data.url);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   }, [pairingQuery.data?.url]);

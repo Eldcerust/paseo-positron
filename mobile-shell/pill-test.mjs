@@ -19,6 +19,7 @@ function App(){
 createRoot(document.querySelector('#root')).render(<App/>)
 `
 const js=await build({stdin:{contents:fixture,loader:'tsx',resolveDir:process.cwd()+'/..'},bundle:true,write:false,alias:{'react-native':process.cwd()+'/../node_modules/react-native-web/dist/index.js'},define:{'process.env.NODE_ENV':'"production"',__DEV__:'false'}})
+fs.mkdirSync('webkit-test',{recursive:true})
 fs.writeFileSync('webkit-test/pills.js',js.outputFiles[0].text)
 const browser=await chromium.launch({executablePath:'/usr/bin/chromium'})
 try{

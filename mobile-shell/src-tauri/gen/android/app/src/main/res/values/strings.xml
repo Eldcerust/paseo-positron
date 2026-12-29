@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">"Paseo Rust"</string>
+    <string name="main_activity_title">"Paseo Rust"</string>
+</resources>

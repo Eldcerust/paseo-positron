@@ -14,3 +14,10 @@ swift-rs/
 ios-toolchain/*
 !ios-toolchain/version.c
 !ios-toolchain/env
+*.idsig
+*.p12
+*.jks
+*.keystore
+webkit-test/
+smoke.png
+src-tauri/gen/android/.kotlin/

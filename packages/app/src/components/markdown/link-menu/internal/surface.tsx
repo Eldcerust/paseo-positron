@@ -1,5 +1,5 @@
 import { useCallback, useMemo, type ReactElement } from "react";
-import * as Clipboard from "expo-clipboard";
+import { copyLink } from "@/utils/copy-link";
 import { useTranslation } from "react-i18next";
 import { withUnistyles } from "react-native-unistyles";
 import type { LucideIcon } from "lucide-react-native";
@@ -60,13 +60,7 @@ function UrlLinkMenu({ link }: { link: Extract<OpenedLink, { kind: "link" }> }):
     });
   }, [t, toast, url]);
   const copy = useCallback(() => {
-    const native = (globalThis as typeof globalThis & {
-      __TAURI_INTERNALS__?: { invoke(command: string, args: { url: string }): Promise<void> };
-    }).__TAURI_INTERNALS__;
-    const write = native && /^https?:\/\//i.test(url)
-      ? native.invoke("copy_link_url", { url })
-      : Clipboard.setStringAsync(url);
-    void write.then(
+    void copyLink(url).then(
       () => toast.copied(t("workspace.linkActions.linkCopiedLabel")),
       () => toast.error(t("workspace.tabs.toasts.copyFailed")),
     );

@@ -1,0 +1,14 @@
+set -eu
+: "${ANDROID_SERIAL:?Set the test emulator serial}"
+tmp=$(mktemp -d)
+sdk="$ANDROID_HOME/platforms/android-36/android.jar"
+javac -source 8 -target 8 -classpath "$sdk" -d "$tmp" android-test/LinkTest.java
+d8 --min-api 24 --lib "$sdk" --output "$tmp" "$tmp"/sh/paseo/rust/test/*.class
+aapt2 link -I "$sdk" --manifest android-test/AndroidManifest.xml -o "$tmp/test.apk"
+(cd "$tmp" && jar uf test.apk classes.dex)
+bash sign-android "$tmp/test.apk" "$tmp/signed.apk"
+adb install -r "$tmp/signed.apk"
+adb shell am instrument -w sh.paseo.rust.test/.LinkTest >"$tmp/results"
+cat "$tmp/results"
+grep -q "INSTRUMENTATION_CODE: -1" "$tmp/results"
+for route in direct href data-rchref data-bclinkhref; do grep -q "$route=PASS" "$tmp/results"; done
