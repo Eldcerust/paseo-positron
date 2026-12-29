@@ -6,11 +6,17 @@ The job checks the private GitHub main branch and the newest numbered maci0/pase
 
 ## What runs
 
-1. Merge in a disposable clone. The runner borrows existing Git objects when available. It resolves independent edits, reconciles desktop versions and checks for remaining conflicts. Competing edits, rename/delete conflicts or failed checks stop publication. Read the journal for the affected files. A manual resolution pushed to the private main branch becomes the next build input.
+1. Merge in a disposable clone. The runner borrows existing Git objects when available. Every Git conflict stops the run before building, pushing or publishing. Git rerere is disabled. The runner aligns desktop version metadata only after a clean merge. Read the journal for the affected files. A manual resolution pushed to the private main branch becomes the next build input.
 2. Create a shallow build checkout. Download and verify the pinned Linux x64 Node, npm and Bun archives. Copy only the Pill Hub test fixture from the installed plugin. Bubblewrap isolates the build from the home directory. Dependency preparation can access the network. Compilation and tests use a separate network namespace with loopback.
 3. Compile the native Bun AOT engine, Elysia host, Expo web UI and Tauri v2 desktop. Run app type checking, Bun host tests, pairing tests, Chromium regression tests, simulated mobile checks, Rust cache tests and the packaged daemon, CLI, plugin and terminal smoke test.
 4. Verify commit metadata, runtime, target architecture and checksums. Recheck the fork and its base commit, then push a fast-forward update. Publish the Linux desktop and CLI tarballs with both SHA-256 files as a private GitHub prerelease under `bun-daily-v<version>-<commit>`. Compare uploaded digests before publishing. The stable release stays unchanged. A failed upload can resume from the draft on a later run.
 5. Remove the checkout, build tools, temporary profiles, generated assets and compiler output on success or failure. The runner recovers abandoned work on its next start. It keeps the download caches under `~/.cache/paseo-bun-daily`, small JSON records in `~/.local/state/paseo-bun-daily` and the systemd journal. Resource limits are in the service file.
+
+## Telegram alerts
+
+Only scheduled runs send conflict alerts. Each alert includes the machine, fork, upstream branch, abbreviated commits, conflict count and up to ten paths. The full list and delivery status appear in `status.json`. File contents stay local. After Telegram confirms delivery, `notified.json` suppresses repeats for the same pair of commits. Failed delivery leaves the run blocked and eligible for retry at the next scheduled check. Preview and verification runs never send alerts.
+
+The host reads `~/.config/paseo-bun-daily/telegram.cred` only when an alert is needed. Supply JSON with `token`, `chat_id` and optional `message_thread_id` through a private pipe to `systemd-creds encrypt --user --name=paseo-bun-telegram - ~/.config/paseo-bun-daily/telegram.cred`. Use a private directory (0700) and file (0600). Keep the credential outside the checkout and runner directory. Refresh the encrypted copy when the bot token or destination changes. A missing credential still blocks a conflicting merge.
 
 ## Operation
 

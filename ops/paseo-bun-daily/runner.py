@@ -15,7 +15,8 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import sandbox
-from merge import git, integrate, tip
+import telegram_notify
+from merge import MergeConflict, git, integrate, tip
 
 FORK = "Eldcerust/paseo-positron"
 ORIGIN = f"https://github.com/{FORK}.git"
@@ -236,7 +237,29 @@ def sync(root, seed, mode):
         return
     report("Merging", branch=branch, upstream=upstream, base=head)
     repo = checkout(root, seed, head, upstream, branch)
-    changed = integrate(repo, upstream, branch)
+    try:
+        changed = integrate(repo, upstream, branch)
+    except MergeConflict as conflict:
+        pair = {"base": head, "upstream": upstream}
+        delivery = "disabled for preview"
+        if mode == "daily":
+            previous = read("notified.json")
+            if pair.items() <= previous.items():
+                delivery = "already sent"
+            else:
+                delivery = telegram_notify.send(
+                    FORK, branch, head, upstream, conflict.paths
+                )
+                if delivery == "sent":
+                    record("notified.json", **pair)
+        report(
+            "Merge conflict",
+            branch=branch,
+            files=conflict.paths,
+            telegram=delivery,
+            **pair,
+        )
+        raise
     commit = git(repo, "rev-parse", "HEAD")
     version = json.loads(git(repo, "show", "HEAD:packages/desktop-bun/package.json"))[
         "version"
@@ -349,6 +372,9 @@ def main():
             sync(root, seed, args.mode)
             if args.mode == "daily":
                 record("completed.json", date=str(start.date()))
+        except MergeConflict as conflict:
+            # sync already recorded the paths and delivery status. Keep the job failed.
+            raise SystemExit(str(conflict)) from None
         except Exception as error:
             report("Failed", error=str(error)[:2000])
             raise

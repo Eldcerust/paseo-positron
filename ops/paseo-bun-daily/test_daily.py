@@ -1,4 +1,5 @@
 import datetime as dt
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -6,6 +7,7 @@ from unittest.mock import patch
 
 import merge
 import runner
+import telegram_notify
 from merge import git
 
 
@@ -23,7 +25,9 @@ class DailyTest(unittest.TestCase):
         git(self.repo, "config", "user.name", "Test")
         git(self.repo, "config", "user.email", "test@example.invalid")
         self.line = self.repo / "client.ts"
-        self.line.write_text("layout({ width: 390, height: 800 });\n")
+        self.line.write_text(
+            "layout({\n width: 390,\n fixed: true,\n height: 800 });\n"
+        )
         for name in ["package.json", "packages/desktop-bun/package.json"]:
             path = self.repo / name
             path.parent.mkdir(exist_ok=True, parents=True)
@@ -37,10 +41,14 @@ class DailyTest(unittest.TestCase):
         (tauri / "tauri.conf.json").write_text('{\n  "version": "0.22.4-bun.8"\n}\n')
         self.commit("base")
         git(self.repo, "switch", "-q", "-c", "0.23.0-tp")
-        self.line.write_text("layout({ width: 390, height: 844 });\n")
+        self.line.write_text(
+            "layout({\n width: 390,\n fixed: true,\n height: 844 });\n"
+        )
         self.upstream = self.commit("upstream")
         git(self.repo, "switch", "-q", "main")
-        self.line.write_text("layout({ width: 400, height: 800 });\n")
+        self.line.write_text(
+            "layout({\n width: 400,\n fixed: true,\n height: 800 });\n"
+        )
         self.private = self.commit("fork")
 
     def commit(self, message):
@@ -51,7 +59,8 @@ class DailyTest(unittest.TestCase):
     def test_merge_keeps_both_edits_and_fixes_version(self):
         self.assertTrue(merge.integrate(self.repo, self.upstream, "0.23.0-tp"))
         self.assertEqual(
-            self.line.read_text(), "layout({ width: 400, height: 844 });\n"
+            self.line.read_text(),
+            "layout({\n width: 400,\n fixed: true,\n height: 844 });\n",
         )
         self.assertIn(
             'version = "0.23.0"', (self.repo / merge.TAURI / "Cargo.toml").read_text()
@@ -60,21 +69,133 @@ class DailyTest(unittest.TestCase):
         self.assertEqual(git(self.repo, "status", "--porcelain"), "")
 
     def test_competing_edit_blocks(self):
-        self.line.write_text("layout({ width: 400, height: 600 });\n")
+        self.line.write_text(
+            "layout({\n width: 400,\n fixed: true,\n height: 600 });\n"
+        )
         head = self.commit("competing")
-        with self.assertRaisesRegex(RuntimeError, "Unresolved conflicts"):
+        with self.assertRaises(merge.MergeConflict):
             merge.integrate(self.repo, self.upstream, "0.23.0-tp")
         self.assertEqual(git(self.repo, "rev-parse", "HEAD"), head)
 
     def test_version_conflict(self):
-        text = (
-            '<<<<<<< HEAD\n"version": "0.22.4-bun.9",\n||||||| base\n'
-            '"version": "0.22.4-bun.8",\n=======\n"version": "0.23.0",\n>>>>>>> incoming\n'
+        path = self.repo / "packages/desktop-bun/package.json"
+        git(self.repo, "switch", "-q", "0.23.0-tp")
+        path.write_text('{\n  "version": "0.23.2"\n}')
+        upstream = self.commit("bump upstream")
+        git(self.repo, "switch", "-q", "main")
+        path.write_text('{\n  "version": "0.23.1"\n}')
+        self.commit("bump fork")
+        with self.assertRaises(merge.MergeConflict) as error:
+            merge.integrate(self.repo, upstream, "0.23.0-tp")
+        self.assertEqual(error.exception.paths, ["packages/desktop-bun/package.json"])
+
+    def conflicting_remote(self):
+        self.line.write_text(self.line.read_text().replace("800", "600"))
+        self.private = self.commit("competing")
+        self.setup_remote()
+        self.enterContext(
+            patch.object(
+                telegram_notify,
+                "settings",
+                return_value={
+                    "token": "123:dummy",
+                    "chat_id": -100,
+                    "message_thread_id": 42,
+                },
+            )
         )
+        return self.enterContext(
+            patch.object(telegram_notify.http.client, "HTTPSConnection")
+        ).return_value
+
+    def test_conflict_stops_before_build_and_notifies_once(self):
+        connection = self.conflicting_remote()
+        response = connection.getresponse.return_value
+        response.status = 200
+        response.read.return_value = b'{"ok":true}'
+        for mode in ["check", "verify", "daily", "daily"]:
+            with (
+                tempfile.TemporaryDirectory(dir=self.root) as root,
+                self.assertRaises(merge.MergeConflict),
+            ):
+                runner.sync(Path(root), self.repo, mode)
+            if mode != "daily":
+                connection.request.assert_not_called()
+        connection.request.assert_called_once()
+        args = connection.request.call_args.args
+        self.assertEqual(args[:2], ("POST", "/bot123:dummy/sendMessage"))
+        payload = json.loads(args[2])
+        self.assertEqual((payload["chat_id"], payload["message_thread_id"]), (-100, 42))
+        self.assertIn("client.ts", payload["text"])
+        self.assertIn(self.upstream[:12], payload["text"])
+        self.assertEqual(runner.read("status.json")["telegram"], "already sent")
+        self.assertEqual(runner.remote_main(), self.private)
+        self.assertEqual(self.line.read_text(), "unsaved user's work")
+        runner.sandbox.provision.assert_not_called()
+        self.execute.assert_not_called()
+        self.release.assert_not_called()
+        self.assertFalse(runner.read("baseline.json"))
+
+    def test_new_conflicting_revision_alerts_again(self):
+        connection = self.conflicting_remote()
+        response = connection.getresponse.return_value
+        response.status = 200
+        response.read.return_value = b'{"ok":true}'
+        with self.assertRaises(merge.MergeConflict):
+            self.attempt()
+        git(self.repo, "commit", "--allow-empty", "-qm", "new revision")
+        git(self.repo, "push", str(self.remote), "main")
+        with self.assertRaises(merge.MergeConflict):
+            self.attempt()
+        self.assertEqual(connection.request.call_count, 2)
+        self.assertEqual(runner.read("notified.json")["base"], runner.remote_main())
+
+    def test_delivery_errors_retry_and_keep_credentials_out_of_status(self):
+        connection = self.conflicting_remote()
+        response = connection.getresponse.return_value
+        response.status = 200
+        response.read.side_effect = [b'{"ok":false}', b'{"ok":true}']
+        connection.request.side_effect = [OSError("123:dummy"), None, None]
+        for status in ["delivery failed", "delivery failed", "sent"]:
+            with self.assertRaises(merge.MergeConflict):
+                self.attempt()
+            result = runner.read("status.json")
+            self.assertEqual(result["telegram"], status)
+            self.assertNotIn("123:dummy", str(result))
+        self.assertEqual(runner.remote_main(), self.private)
+        self.execute.assert_not_called()
+
+    def test_missing_credential_still_blocks_and_cleans(self):
+        connection = self.conflicting_remote()
+        telegram_notify.settings.side_effect = FileNotFoundError()
+        with (
+            patch.object(
+                runner,
+                "now",
+                return_value=dt.datetime(2026, 12, 30, 4, tzinfo=runner.ZONE),
+            ),
+            patch.dict("os.environ", {"PASEO_SEED": str(self.repo)}),
+            patch("sys.argv", ["runner", "daily"]),
+            patch.object(runner, "checkout", wraps=runner.checkout) as checkout,
+            self.assertRaisesRegex(SystemExit, "Merge blocked"),
+        ):
+            runner.main()
+        self.assertFalse(checkout.call_args.args[0].exists())
         self.assertEqual(
-            merge.resolve("package-lock.json", text), '"version": "0.23.0",\n'
+            runner.read("status.json")["telegram"], "credential missing or invalid"
         )
-        self.assertEqual(merge.resolve("unrelated.json", text), text)
+        self.assertFalse(runner.read("completed.json"))
+        self.assertFalse(runner.read("notified.json"))
+        connection.request.assert_not_called()
+        self.assertEqual(runner.remote_main(), self.private)
+
+    def test_message_is_bounded(self):
+        text = telegram_notify.message(
+            "fork", "branch", "a", "b", ["name\n" + "x" * 800] * 100
+        )
+        self.assertLess(len(text), 3000)
+        self.assertIn("90 more", text)
+        self.assertIn("name?", text)
 
     def test_numeric_tip(self):
         refs = "a refs/heads/0.9.1-bun\nb refs/heads/0.23.0-tp\nc refs/heads/0.23.0-bun-skill\nd refs/heads/main"

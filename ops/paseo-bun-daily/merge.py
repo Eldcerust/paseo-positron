@@ -1,6 +1,5 @@
-"""Three-way merge for version metadata, independent edits and moved lines."""
+"""Stop on Git conflicts. Align desktop metadata only after a clean merge."""
 
-import difflib
 import json
 import re
 import subprocess
@@ -28,63 +27,13 @@ def tip(refs):
     return max(candidates)[2:]
 
 
-def independent_edits(base, ours, theirs):
-    """Combine disjoint token spans only. Never choose a side for competing replacements."""
-
-    def tokenize(text):
-        return re.findall(r"\w+|[^\w\s]|\s+", text)
-
-    original = tokenize(base)
-    if len(original) > 1500:
-        return None
-    changes = []
-    for side in (ours, theirs):
-        tokens = tokenize(side)
-        matcher = difflib.SequenceMatcher(None, original, tokens, autojunk=False)
-        for op, a, b, i, j in matcher.get_opcodes():
-            if op == "equal":
-                continue
-            change = (a, b, tokens[i:j])
-            if change in changes:
-                continue
-            if any(not (end < a or b < start) for start, end, _ in changes):
-                return None
-            changes.append(change)
-    for a, b, replacement in sorted(changes, reverse=True):
-        original[a:b] = replacement
-    return "".join(original)
-
-
 TAURI = "packages/desktop-bun/src-tauri/"
-VERSIONS = {TAURI + f for f in ("Cargo.toml", "Cargo.lock", "tauri.conf.json")}
-VERSIONS.update(["packages/desktop-bun/package.json", "package-lock.json"])
-HUNK = re.compile(
-    r"^<<<<<<< [^\n]*\n(.*?)^\|{7} [^\n]*\n(.*?)^=======\n(.*?)^>>>>>>> [^\n]*\n",
-    re.MULTILINE | re.DOTALL,
-)
 
 
-def resolve(name, content):
-    def combine(match):
-        ours, base, theirs = match.groups()
-        if ours == base or theirs == ours:
-            return theirs
-        if theirs == base:
-            return ours
-        if name in VERSIONS and all(
-            re.fullmatch(
-                r'\s*"?version"?\s*[:=]\s*"\d+\.\d+\.\d+(?:-bun\.\d+)?"[,]?\s*', value
-            )
-            for value in (ours, base, theirs)
-        ):
-            return theirs
-        if name.endswith((".ts", ".tsx", ".js", ".rs", ".py")) and base.strip():
-            merged = independent_edits(base, ours, theirs)
-            if merged is not None:
-                return merged
-        return match[0]
-
-    return HUNK.sub(combine, content)
+class MergeConflict(RuntimeError):
+    def __init__(self, paths):
+        self.paths = paths
+        super().__init__(f"Merge blocked by conflicts in {len(paths)} file(s)")
 
 
 def align_version(repo):
@@ -129,7 +78,9 @@ def integrate(repo, oid, branch):
             "-C",
             repo,
             "-c",
-            "merge.conflictStyle=diff3",
+            "rerere.enabled=false",
+            "-c",
+            "rerere.autoupdate=false",
             "merge",
             "--no-ff",
             "--no-commit",
@@ -139,41 +90,14 @@ def integrate(repo, oid, branch):
         check=False,
     )
     if result.returncode:
-        conflicts = git(repo, "diff", "--name-only", "--diff-filter=U", "-z").split(
-            "\0"
+        conflicts = subprocess.check_output(
+            ["git", "-C", repo, "diff", "--name-only", "--diff-filter=U", "-z"]
         )
-        if not conflicts[0]:
-            result.check_returncode()
-        for name in conflicts:
-            if not name:
-                continue
-            file = repo / name
-            stages = git(repo, "ls-files", "-u", "--", name).splitlines()
-            if len(stages) != 3 or not all(x.startswith("100") for x in stages):
-                continue
-            if (
-                not file.is_file()
-                or file.is_symlink()
-                or file.stat().st_size > 8_000_000
-            ):
-                continue
-            try:
-                content = file.read_text()
-            except UnicodeError:
-                continue
-            resolved = resolve(name, content)
-            if resolved == content or re.search(
-                r"^(?:<{7}|>{7}|={7})", resolved, re.MULTILINE
-            ):
-                continue
-            if file.suffix == ".json":
-                json.loads(resolved)
-            file.write_text(resolved)
-            git(repo, "add", "--", name)
-            print("Automatically reconciled", name, flush=True)
-        pending = git(repo, "diff", "--name-only", "--diff-filter=U")
-        if pending:
-            raise RuntimeError("Unresolved conflicts, publication blocked:\n" + pending)
+        if conflicts:
+            raise MergeConflict(
+                conflicts.decode(errors="replace").rstrip("\0").split("\0")
+            )
+        result.check_returncode()
     align_version(repo)
     git(
         repo,

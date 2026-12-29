@@ -4,7 +4,7 @@ cd "$(dirname "$0")"
 base="$HOME/.local/share/paseo-bun-daily"
 state="$HOME/.local/state/paseo-bun-daily"
 units="$HOME/.config/systemd/user"
-for tool in git gh python3 bwrap systemctl chromium curl pkg-config; do
+for tool in git gh python3 systemd-creds bwrap systemctl chromium curl pkg-config; do
   command -v "$tool" >/dev/null
 done
 test -x "$HOME/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/cargo"
@@ -13,7 +13,7 @@ test -r "$HOME/paseo-plugins/pill-hub/client/strip.ts"
 pkg-config --exists gtk+-3.0 webkit2gtk-4.1 openssl
 install -d -m 700 "$base" "$state"
 mkdir -p "$units"
-install -m 600 runner.py sandbox.py merge.py tools.json build.sh verify.sh README.md "$base/"
+install -m 600 runner.py sandbox.py merge.py telegram_notify.py tools.json build.sh verify.sh README.md "$base/"
 install -m 644 paseo-bun-daily.{service,timer} "$units/"
 systemctl --user daemon-reload
 systemctl --user enable --now paseo-bun-daily.timer
