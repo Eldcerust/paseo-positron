@@ -1,5 +1,5 @@
 [Unit]
-Description=Sync, test and publish the private Paseo Bun Linux build
+Description=Sync, test and publish the private Paseo Bun Linux and Windows builds
 Documentation=file:%h/.local/share/paseo-bun-daily/README.md
 
 [Service]

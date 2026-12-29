@@ -10,6 +10,7 @@ import re
 import shutil
 import signal
 import subprocess
+import tarfile
 import tempfile
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -112,7 +113,9 @@ def digest(file):
         return "sha256:" + hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def artifacts(source, commit, version):
+def artifacts(source, commit, version, platform="linux"):
+    if platform not in ("linux", "win32"):
+        raise ValueError("Unsupported release platform")
     if not re.fullmatch(r"\d+\.\d+\.\d+(?:-bun\.\d+)?", version):
         raise ValueError("Invalid desktop version")
     dist = source / "dist"
@@ -124,13 +127,13 @@ def artifacts(source, commit, version):
         if file.is_symlink() or not file.is_file() or file.stat().st_size > 16384:
             raise ValueError("Invalid build metadata")
         info = json.loads(file.read_text())
-        archive = dist / f"{prefix}-{version}-linux-x64-aot.tar.gz"
+        archive = dist / f"{prefix}-{version}-{platform}-x64-aot.tar.gz"
         expected = {
             "sourceCommit": commit,
             "sourceDirty": False,
             "version": version,
             "archive": archive.name,
-            "platform": "linux",
+            "platform": platform,
             "arch": "x64",
             "mode": "native-aot",
             "webUi": True,
@@ -138,6 +141,10 @@ def artifacts(source, commit, version):
         }
         if mode == "desktop":
             expected.update(shell="tauri-v2", uiHost="elysia")
+        if platform == "win32":
+            expected["aotInput"] = "windows-prebundled-javascript"
+            if mode == "desktop":
+                expected["desktopTarget"] = "x86_64-pc-windows-gnu"
         if not expected.items() <= info.items():
             raise ValueError(f"Unexpected provenance or runtime in {file.name}")
         check = Path(str(archive) + ".sha256")
@@ -149,6 +156,48 @@ def artifacts(source, commit, version):
         ]:
             raise ValueError(f"Checksum mismatch for {archive.name}")
     return assets
+
+
+def windows_assets(work, source, commit, version, linux):
+    """Use the verified CLI trace and the same Git tree for the Windows pair."""
+    if shutil.disk_usage(work).free < 4 * 1024**3:
+        raise RuntimeError("Less than 4 GiB available for the Windows build")
+    cli = next(
+        path
+        for path in linux
+        if path.name == f"paseo-bun-{version}-linux-x64-aot.tar.gz"
+    )
+    tree = work / "src"
+    tree.mkdir()
+    # Export only tracked inputs, never a developer's home or installed dependencies.
+    with tempfile.TemporaryFile(dir=work) as snapshot:
+        subprocess.run(
+            [
+                "git",
+                "-C",
+                source,
+                "archive",
+                commit,
+                "packages/desktop-bun/src-tauri",
+                "packages/desktop/assets/icon.ico",
+                "docs/bun-desktop.md",
+                "package-lock.json",
+            ],
+            stdout=snapshot,
+            check=True,
+        )
+        snapshot.seek(0)
+        with tarfile.open(fileobj=snapshot) as archive:
+            archive.extractall(tree, filter="data")
+    copied = tree / "linux.tar.gz"
+    shutil.copyfile(cli, copied)
+    if digest(copied) != linux[cli]:
+        raise ValueError("Linux input changed before Windows packaging")
+    sandbox.provision(work, windows=True)
+    for phase in ("windows-prepare", "windows-build"):
+        report(phase, commit=commit)
+        sandbox.execute(work, phase)
+    return artifacts(tree, commit, version, "win32")
 
 
 def release_info(tag):
@@ -176,10 +225,12 @@ def release(commit, version, assets):
             "--prerelease",
             "--latest=false",
             "--title",
-            f"Paseo Bun {version} Linux · {commit[:12]}",
+            f"Paseo Bun {version} Linux and Windows · {commit[:12]}",
             "--notes",
-            f"Linux x64 desktop and CLI built from {commit}. "
-            "Bun native AOT, Elysia and Tauri v2. Verify the matching SHA-256 file before use.",
+            f"Linux and Windows x64 desktop and CLI built from {commit}. "
+            "Bun native AOT, Elysia and Tauri v2. Verify the matching SHA-256 file before use. "
+            "Windows uses an unsigned MinGW launcher and Windows Bun AOT. "
+            "CLI, launcher versions, UI host, daemon and plugin lifecycle tested under Wine. Native WebView2 and ConPTY untested.",
         )
     if uploading:
         run("gh", "release", "upload", tag, "-R", FORK, "--clobber", *map(str, assets))
@@ -304,7 +355,16 @@ def sync(root, seed, mode):
     for phase in ("prepare", "build", "verify"):
         report(phase, commit=commit)
         sandbox.execute(work, phase)
-    assets = artifacts(work / "src", commit, version)
+    linux = artifacts(work / "src", commit, version)
+    # Keep only verified archives and checksums before allocating a Wine prefix,
+    # Windows compiler and second Rust target. The merge clone holds the same commit.
+    assets = {}
+    for path, checksum in linux.items():
+        assets[path.rename(root / path.name)] = checksum
+    shutil.rmtree(work)
+    windows = root / "windows"
+    windows.mkdir()
+    assets = assets | windows_assets(windows, repo, commit, version, assets)
     if mode == "verify":
         report("Verified without publishing", commit=commit)
         return

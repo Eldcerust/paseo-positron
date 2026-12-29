@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import runner
@@ -44,11 +45,16 @@ def publish(source, bun):
         raise RuntimeError("Checkout changed during verification")
     if runner.artifacts(source, commit, version) != assets:
         raise RuntimeError("Build changed during verification")
-    runner.check_private()
-    if runner.remote_main() != commit:
-        raise RuntimeError("Private main advanced during verification")
-    url = runner.release(commit, version, assets)
-    print(f"Private Linux release for {commit[:12]}: {url}", flush=True)
+    with tempfile.TemporaryDirectory(prefix="paseo-windows-", dir="/tmp") as work:
+        windows = runner.windows_assets(Path(work), source, commit, version, assets)
+        runner.check_private()
+        if runner.remote_main() != commit:
+            raise RuntimeError("Private main advanced during verification")
+        if runner.artifacts(source, commit, version) != assets:
+            raise RuntimeError("Linux archives changed during Windows build")
+        url = runner.release(commit, version, assets | windows)
+        runner.report("Published", commit=commit, url=url)
+        print(f"Private Linux and Windows release for {commit[:12]}: {url}", flush=True)
 
 
 if __name__ == "__main__":

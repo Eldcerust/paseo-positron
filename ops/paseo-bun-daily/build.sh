@@ -17,5 +17,6 @@ case "$1" in
     bun run build:desktop:bun
     ;;
   verify) bash /runner/verify.sh ;;
+  windows-prepare|windows-build) python3 -B /runner/windows.py "$1" ;;
   *) exit 2 ;;
 esac

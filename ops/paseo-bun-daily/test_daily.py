@@ -10,6 +10,7 @@ import merge
 import publish_local
 import runner
 import telegram_notify
+import windows
 from merge import git
 
 
@@ -221,6 +222,9 @@ class DailyTest(unittest.TestCase):
         self.assets = self.enterContext(
             patch.object(runner, "artifacts", return_value={})
         )
+        self.windows = self.enterContext(
+            patch.object(runner, "windows_assets", return_value={})
+        )
         self.release = self.enterContext(
             patch.object(runner, "release", return_value="local")
         )
@@ -244,6 +248,100 @@ class DailyTest(unittest.TestCase):
         self.release.assert_called_once()
         self.assertEqual(self.execute.call_count, 3)
 
+    def test_daily_release_combines_both_platforms_and_cleans_linux_work(self):
+        self.setup_remote()
+
+        def linux(source, commit, version):
+            path = source / "linux.tar.gz"
+            path.write_bytes(b"linux")
+            return {path: runner.digest(path)}
+
+        def win(work, repo, commit, version, files):
+            self.assertFalse((work.parent / "work").exists())
+            self.assertEqual(git(repo, "rev-parse", "HEAD"), commit)
+            self.assertEqual(next(iter(files)).read_bytes(), b"linux")
+            return {work / "win32.tar.gz": "windows"}
+
+        self.assets.side_effect = linux
+        self.windows.side_effect = win
+        self.attempt()
+        self.assertEqual(
+            {p.name for p in self.release.call_args.args[2]},
+            {"linux.tar.gz", "win32.tar.gz"},
+        )
+        self.attempt()
+        self.windows.assert_called_once()
+
+    def test_failed_windows_build_blocks_push_and_local_publication(self):
+        self.setup_local()
+        self.windows.side_effect = RuntimeError("Wine failed")
+        with self.assertRaisesRegex(RuntimeError, "Wine failed"):
+            self.attempt()
+        with self.assertRaisesRegex(RuntimeError, "Wine failed"):
+            publish_local.publish(self.repo, self.bun)
+        self.assertEqual(runner.remote_main(), self.private)
+        self.assertFalse(runner.read("baseline.json"))
+        self.release.assert_not_called()
+
+    def test_local_build_includes_windows_archives(self):
+        self.setup_local()
+        self.assets.return_value = {Path("linux"): "ok"}
+        self.windows.return_value = {Path("win32"): "ok"}
+        publish_local.publish(self.repo, self.bun)
+        self.release.assert_called_once_with(
+            self.private, "0.23.0", {Path("linux"): "ok", Path("win32"): "ok"}
+        )
+        self.assertFalse(self.windows.call_args.args[0].exists())
+
+    def test_windows_runtime_paths_follow_executable(self):
+        bundle = f'var __dirname="{windows.STAGE}/node_modules/pino/lib",__filename="{windows.STAGE}/index.js"'
+        result = windows.relocate(bundle)
+        self.assertNotIn(str(windows.STAGE), result)
+        self.assertIn("node_modules/pino/lib", result)
+        self.assertEqual(result.count("process.execPath"), 2)
+        self.assertNotIn('require("node:path")', result)
+        self.assertIn('import paseoWindowsPath from "node:path"', result)
+        with self.assertRaisesRegex(ValueError, "temporary host path"):
+            windows.relocate(f'other="{windows.STAGE}/unknown"')
+
+    def test_windows_assets_require_matching_provenance_and_checksums(self):
+        dist = self.root / "dist"
+        bundle = dist / "paseo-bun"
+        bundle.mkdir(parents=True)
+        for kind in ["build", "desktop"]:
+            prefix = "paseo-bun-desktop" if kind == "desktop" else "paseo-bun"
+            archive = dist / f"{prefix}-0.23.0-win32-x64-aot.tar.gz"
+            archive.write_bytes(b"test")
+            checksum = runner.digest(archive).split(":")[1]
+            Path(str(archive) + ".sha256").write_text(f"{checksum}  {archive.name}\n")
+            metadata = {
+                "sourceCommit": self.private,
+                "sourceDirty": False,
+                "version": "0.23.0",
+                "archive": archive.name,
+                "platform": "win32",
+                "arch": "x64",
+                "mode": "native-aot",
+                "webUi": True,
+                "trim": True,
+                "aotInput": "windows-prebundled-javascript",
+            }
+            if kind == "desktop":
+                metadata.update(
+                    shell="tauri-v2",
+                    uiHost="elysia",
+                    desktopTarget="x86_64-pc-windows-gnu",
+                )
+            (bundle / f"{kind}-info.json").write_text(json.dumps(metadata))
+        self.assertEqual(
+            len(runner.artifacts(self.root, self.private, "0.23.0", "win32")), 4
+        )
+        with self.assertRaisesRegex(ValueError, "provenance"):
+            runner.artifacts(self.root, self.upstream, "0.23.0", "win32")
+        archive.write_bytes(b"broken")
+        with self.assertRaisesRegex(ValueError, "Checksum"):
+            runner.artifacts(self.root, self.private, "0.23.0", "win32")
+
     def test_failed_check_blocks_push(self):
         self.setup_remote()
         self.execute.side_effect = [None, None, RuntimeError("failed test")]
@@ -254,8 +352,8 @@ class DailyTest(unittest.TestCase):
 
     def test_concurrent_push_blocks_release(self):
         self.setup_remote()
-        self.assets.side_effect = lambda *_: git(
-            self.remote, "update-ref", "refs/heads/main", self.upstream
+        self.assets.side_effect = lambda *_: (
+            git(self.remote, "update-ref", "refs/heads/main", self.upstream) or {}
         )
         with self.assertRaisesRegex(RuntimeError, "advanced"):
             self.attempt()
@@ -271,6 +369,45 @@ class DailyTest(unittest.TestCase):
         self.attempt()
         self.assertEqual(self.release.call_count, 2)
         self.assertEqual(runner.read("baseline.json")["commit"], pushed)
+
+    def test_private_prerelease_uploads_eight_files_and_checks_published_digests(self):
+        assets = {
+            Path(
+                f"{prefix}-0.23.0-{platform}-x64-aot.tar.gz{suffix}"
+            ): f"sha256:{platform}-{prefix}-{suffix}"
+            for prefix in ["paseo-bun", "paseo-bun-desktop"]
+            for platform in ["linux", "win32"]
+            for suffix in ["", ".sha256"]
+        }
+        draft = {
+            "target_commitish": self.private,
+            "prerelease": True,
+            "draft": True,
+            "assets": [{"name": p.name, "digest": d} for p, d in assets.items()],
+        }
+        published = dict(draft, draft=False, html_url="release")
+        with (
+            patch.object(runner, "release_info", side_effect=[None, draft, published]),
+            patch.object(
+                runner, "run", return_value=self.private + " refs/tags/example"
+            ) as run,
+        ):
+            self.assertEqual(runner.release(self.private, "0.23.0", assets), "release")
+            create, upload, edit, tag = run.call_args_list
+            self.assertIn("--prerelease", create.args)
+            self.assertIn("--draft", create.args)
+            self.assertEqual(set(upload.args[-8:]), set(map(str, assets)))
+            self.assertIn("--draft=false", edit.args)
+            self.assertEqual(tag.args[0], "git")
+        published["assets"] = [
+            dict(a, digest="sha256:changed") for a in draft["assets"]
+        ]
+        with (
+            patch.object(runner, "release_info", side_effect=[draft, draft, published]),
+            patch.object(runner, "run"),
+            self.assertRaisesRegex(RuntimeError, "Published asset digests"),
+        ):
+            runner.release(self.private, "0.23.0", assets)
 
     def test_release_stays_draft_on_digest_mismatch(self):
         commit = self.private

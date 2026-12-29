@@ -15,10 +15,14 @@ CACHE = HOME / ".cache/paseo-bun-daily"
 RUST = HOME / ".rustup/toolchains/stable-x86_64-unknown-linux-gnu"
 
 
-def provision(work):
+def provision(work, *, windows=False):
     CACHE.mkdir(parents=True, exist_ok=True, mode=0o700)
     # Pin and verify the bootstrap tools independently of the candidate checkout.
     for name, spec in json.loads((HERE / "tools.json").read_text()).items():
+        if windows and name not in ("bun", "bun_win"):
+            continue
+        if not windows and name == "bun_win":
+            continue
         expected = base64.b64decode(spec["integrity"].removeprefix("sha512-"))
         archive = CACHE / (spec["url"].split("/")[-1])
 
@@ -55,7 +59,13 @@ def provision(work):
         "npm": "npm/package/bin/npm-cli.js",
         "npx": "npm/package/bin/npx-cli.js",
     }.items():
-        (work / "bin" / name).symlink_to("../" + target)
+        if not windows or name == "bun":
+            (work / "bin" / name).symlink_to("../" + target)
+    if windows:
+        (work / "home").mkdir()
+        for name in ["cargo", "npm"]:
+            (CACHE / name).mkdir(exist_ok=True)
+        return
     # The browser test directly reads the local Pill Hub strip. Expose only that fixture.
     fixture = Path("paseo-plugins/pill-hub/client/tool-strip.tsx")
     dest = work / "home" / fixture
@@ -76,7 +86,7 @@ def provision(work):
 
 
 def execute(work, phase):
-    if phase not in ("prepare", "build", "verify"):
+    if phase not in ("prepare", "build", "verify", "windows-prepare", "windows-build"):
         raise ValueError(phase)
     args = [
         "bwrap",
@@ -126,7 +136,7 @@ def execute(work, phase):
         "--chdir",
         "/tmp/src",
     ]
-    if phase == "prepare":
+    if phase in ("prepare", "windows-prepare"):
         args += ["--share-net"]
     env = {
         "HOME": "/tmp/home",
