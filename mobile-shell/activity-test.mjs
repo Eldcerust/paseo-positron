@@ -33,7 +33,7 @@ await page.addInitScript(()=>{
 await page.goto('http://127.0.0.1:17871/');
 await page.waitForTimeout(1800);
 page.setDefaultTimeout(3500);
-await page.getByText("Settings",{exact:true}).first().click();
+await page.getByLabel("Settings",{exact:true}).first().click();
 await page.getByText("Notifications",{exact:true}).first().click();
 const start=page.getByText("Start",{exact:true}).first();
 const stop=page.getByText("Stop",{exact:true}).first();
