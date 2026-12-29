@@ -4,6 +4,11 @@ export const CLIENT_CAPS = {
   // COMPAT(frameCodecs): added in v0.20.0, keep negotiation for codec evolvability; remove
   // uncompressed-only peer assumptions only after client/daemon floor >= v0.20.0 (2027-06-05).
   frameCodecs: "frame_codecs",
+  turbopaseo: "turbopaseo",
+  turbopaseoVersion: "turbopaseo_version",
+  tp3Shm: "tp3_shm",
+  tp3ShmFd: "tp3_shm_fd",
+  tp3Zstd: "tp3_zstd",
   helloRejection: "hello_rejection",
   // COMPAT(evolvableHelloRejection): added in v0.20.0, remove after 2027-06-03 once client floor >= v0.20.0.
   // Clients advertising this accept open hello.rejected reason/accepts/message payloads; older
@@ -52,6 +57,10 @@ export const CLIENT_CAPS = {
   // COMPAT(timelineRewindOperations): added in v0.18.0, remove after 2027-05-25 once the client
   // floor applies rewinds. Clients without it see a rewound history under a derived epoch.
   timelineRewindOperations: "timeline_rewind_operations",
+  // COMPAT(boundedTimelinePages): added in v0.23.0, remove after 2027-06-27 once client floor >= v0.23.0.
+  // Capable clients page through turns and tool calls that span timeline pages. Clients without it
+  // get pages with no row or byte budget, where `limit: 0` returns every row and turns stay whole.
+  boundedTimelinePages: "bounded_timeline_pages",
   // COMPAT(timelineNotifications): added in v0.7.2. The daemon omits notification
   // timeline items for older clients whose strict timeline union rejects them.
   // Remove after 2027-03-03 once the supported client floor is >= v0.7.2.
@@ -89,6 +98,10 @@ export const CLIENT_CAPS = {
   // Clients without it keep the previous behavior: built-in checks are skipped and non-forced disposal refuses
   // to destroy dirty state (reporting directoryLeftBehind).
   workspaceArchiveWarnings: "workspace_archive_warnings",
+  deviceAuth: "device_auth",
+  // The device saves the host password and sends it on every connection, so it needs no saved
+  // sign-in from a password.
+  keepsHostPassword: "keeps_host_password",
 } as const;
 
 export type ClientCapability = (typeof CLIENT_CAPS)[keyof typeof CLIENT_CAPS];

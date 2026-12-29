@@ -1,4 +1,5 @@
 (() => {
+  window.__PASEO_MOBILE__ = true;
   if (window.__paseoLinkHandler) return;
   window.__paseoLinkHandler = true;
   const style = document.createElement('style');

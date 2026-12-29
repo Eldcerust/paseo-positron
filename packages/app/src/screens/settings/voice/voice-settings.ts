@@ -1,3 +1,10 @@
+import {
+  DEFAULT_CUSTOM_STT_MODEL,
+  DEFAULT_OPENAI_STT_MODEL,
+  classifyOpenAiBaseUrl,
+  getDefaultOpenAiSttModel,
+  hasOpenAiBaseUrlOriginChanged,
+} from "@getpaseo/protocol/speech/openai-endpoint";
 import type {
   LocalSpeechModel,
   SpeechSettings,
@@ -9,8 +16,10 @@ import type {
 
 export type SpeechProvider = "local" | "openai";
 export type SpeechModelKind = "stt" | "tts";
+export type LocalSpeechDevice = "auto" | "gpu" | "cpu";
 
 export const SPEECH_PROVIDERS: readonly SpeechProvider[] = ["local", "openai"];
+export const LOCAL_SPEECH_DEVICES: readonly LocalSpeechDevice[] = ["auto", "gpu", "cpu"];
 
 // The three places that use speech. Each carries its own provider settings in config.json
 // under `features.<site>`.
@@ -29,11 +38,12 @@ export function speechSiteFieldPath(siteId: SpeechSiteId, field: string): string
 
 /** One site's settings as the daemon reports them, narrowed to what the app can edit. */
 export type SpeechSite =
-  | { provider: "local"; model?: string; language?: string }
+  | { provider: "local"; model?: string; language?: string; device?: LocalSpeechDevice }
   | {
       provider: "openai";
       hasApiKey: boolean;
       baseUrl?: string;
+      hasCustomBaseUrl?: boolean;
       model?: string;
       language?: string;
       voice?: string;
@@ -53,15 +63,26 @@ export function getSpeechSite(features: SpeechSettings, siteId: SpeechSiteId): S
   }
 }
 
+function toLocalDevice(value: unknown): LocalSpeechDevice | undefined {
+  return value === "auto" || value === "gpu" || value === "cpu" ? value : undefined;
+}
+
 function toSpeechSite(settings: SpeechSiteSettings): SpeechSite {
   const text = (value: unknown) => (typeof value === "string" && value ? value : undefined);
   if (settings.provider === "local")
-    return { provider: "local", model: text(settings.model), language: text(settings.language) };
+    return {
+      provider: "local",
+      model: text(settings.model),
+      language: text(settings.language),
+      device: toLocalDevice("device" in settings ? settings.device : undefined),
+    };
   if (settings.provider === "openai") {
     return {
       provider: "openai",
       hasApiKey: settings.hasApiKey === true,
       baseUrl: text(settings.baseUrl),
+      hasCustomBaseUrl:
+        typeof settings.hasCustomBaseUrl === "boolean" ? settings.hasCustomBaseUrl : undefined,
       model: text(settings.model),
       language: text(settings.language),
       voice: text(settings.voice),
@@ -90,14 +111,14 @@ export function buildSpeechSitePatch(
 }
 
 // OpenAI accepts free-form ids so self-hosted servers can use their own; these are the
-// ones the page offers. A saved id outside the list is still shown as an option.
-const OPENAI_MODELS: Record<SpeechModelKind, { ids: readonly string[]; defaultId: string }> = {
-  stt: {
-    ids: ["whisper-1", "gpt-4o-transcribe", "gpt-4o-mini-transcribe"],
-    defaultId: "whisper-1",
-  },
-  tts: { ids: ["tts-1", "tts-1-hd", "gpt-4o-mini-tts"], defaultId: "tts-1" },
-};
+// presets the page offers. A saved or custom id outside the list stays selectable.
+const OPENAI_OFFICIAL_STT_MODELS: readonly string[] = [DEFAULT_OPENAI_STT_MODEL];
+const OPENAI_CUSTOM_STT_MODELS: readonly string[] = [
+  DEFAULT_CUSTOM_STT_MODEL,
+  DEFAULT_OPENAI_STT_MODEL,
+];
+const OPENAI_TTS_MODELS: readonly string[] = ["tts-1", "tts-1-hd", "gpt-4o-mini-tts"];
+const DEFAULT_OPENAI_TTS_MODEL = "tts-1";
 
 const OPENAI_VOICES = ["alloy", "ash", "coral", "echo", "fable", "nova", "onyx", "sage", "shimmer"];
 const DEFAULT_OPENAI_VOICE = "alloy";
@@ -107,8 +128,28 @@ export interface SpeechModelOption {
   label: string;
 }
 
-export function resolveOpenAiModel(kind: SpeechModelKind, model: string | undefined): string {
-  return model ?? OPENAI_MODELS[kind].defaultId;
+export interface OpenAiModelPresetOptions {
+  isCustomBaseUrl?: boolean;
+}
+
+function getOpenAiModelPresetIds(
+  kind: SpeechModelKind,
+  options?: OpenAiModelPresetOptions,
+): readonly string[] {
+  if (kind === "tts") return OPENAI_TTS_MODELS;
+  return options?.isCustomBaseUrl ? OPENAI_CUSTOM_STT_MODELS : OPENAI_OFFICIAL_STT_MODELS;
+}
+
+export function resolveOpenAiModel(
+  kind: SpeechModelKind,
+  model: string | undefined,
+  options?: OpenAiModelPresetOptions,
+): string {
+  if (model !== undefined) return model;
+  if (kind === "tts") return DEFAULT_OPENAI_TTS_MODEL;
+  return getDefaultOpenAiSttModel(
+    options?.isCustomBaseUrl ? "custom_compatible" : "official_openai",
+  );
 }
 
 export function resolveLocalModel(input: {
@@ -124,9 +165,10 @@ export function resolveLocalModel(input: {
 export function buildOpenAiModelOptions(
   kind: SpeechModelKind,
   selected: string,
+  options?: OpenAiModelPresetOptions,
 ): SpeechModelOption[] {
   return withSelected(
-    OPENAI_MODELS[kind].ids.map((id) => ({ value: id, label: id })),
+    getOpenAiModelPresetIds(kind, options).map((id) => ({ value: id, label: id })),
     selected,
   );
 }
@@ -150,8 +192,61 @@ function withSelected(options: SpeechModelOption[], selected: string): SpeechMod
 // What a page row says about a site before it is opened.
 export type SpeechSiteSummary =
   | { kind: "local"; model: string | null }
-  | { kind: "openai"; model: string; missingKey: boolean }
+  | { kind: "openai"; model: string; missingKey: boolean; discontinuedTts: boolean }
   | { kind: "unknown"; provider: string };
+
+export type TtsBaseUrlError = "required" | "discontinued" | "invalid";
+
+export function hasCustomOpenAiBaseUrl(
+  site: { baseUrl?: string; hasCustomBaseUrl?: boolean },
+  envOverrides: Record<string, string>,
+  siteId: SpeechSiteId,
+): boolean {
+  const siteBaseUrl = site.baseUrl?.trim();
+  if (siteBaseUrl) {
+    return classifyOpenAiBaseUrl(siteBaseUrl) === "custom_compatible";
+  }
+  if (site.hasCustomBaseUrl !== undefined) {
+    return site.hasCustomBaseUrl;
+  }
+  // COMPAT(has-custom-base-url): added for daemons that do not report hasCustomBaseUrl yet.
+  return Boolean(envOverrides[speechSiteFieldPath(siteId, "baseUrl")]);
+}
+
+export function hasOpenAiHostChanged(
+  initialBaseUrl: string,
+  nextBaseUrl: string,
+  initialHasHiddenCustomEnvBaseUrl: boolean,
+): boolean {
+  const initialTrimmed = initialBaseUrl.trim();
+  const nextTrimmed = nextBaseUrl.trim();
+  if (initialTrimmed === nextTrimmed) {
+    return false;
+  }
+  if (initialHasHiddenCustomEnvBaseUrl || (initialTrimmed !== "" && nextTrimmed === "")) {
+    // Without the host's fallback env URL, removing an explicit URL may target another server.
+    return true;
+  }
+  return hasOpenAiBaseUrlOriginChanged(initialTrimmed, nextTrimmed);
+}
+
+export function validateOpenAiTtsBaseUrl(
+  baseUrl: string,
+  hasCustomEnvBaseUrl: boolean,
+): TtsBaseUrlError | null {
+  const trimmed = baseUrl.trim();
+  if (!trimmed) {
+    return hasCustomEnvBaseUrl ? null : "required";
+  }
+  const kind = classifyOpenAiBaseUrl(trimmed);
+  if (kind === "invalid") {
+    return "invalid";
+  }
+  if (kind === "official_openai") {
+    return "discontinued";
+  }
+  return null;
+}
 
 export function summarizeSpeechSite(input: {
   siteId: SpeechSiteId;
@@ -166,12 +261,26 @@ export function summarizeSpeechSite(input: {
       const model = resolveLocalModel({ kind, model: site.model, localModels: input.localModels });
       return { kind: "local", model: model?.label ?? site.model ?? null };
     }
-    case "openai":
+    case "openai": {
+      const isCustomBaseUrl = hasCustomOpenAiBaseUrl(site, input.envOverrides, siteId);
+      if (kind === "tts") {
+        return {
+          kind: "openai",
+          model: resolveOpenAiModel(kind, site.model),
+          missingKey: false,
+          discontinuedTts: !isCustomBaseUrl,
+        };
+      }
       return {
         kind: "openai",
-        model: resolveOpenAiModel(kind, site.model),
-        missingKey: !site.hasApiKey && !input.envOverrides[speechSiteFieldPath(siteId, "apiKey")],
+        model: resolveOpenAiModel(kind, site.model, { isCustomBaseUrl }),
+        missingKey:
+          !isCustomBaseUrl &&
+          !site.hasApiKey &&
+          !input.envOverrides[speechSiteFieldPath(siteId, "apiKey")],
+        discontinuedTts: false,
       };
+    }
     case "unknown":
       return { kind: "unknown", provider: site.id };
   }

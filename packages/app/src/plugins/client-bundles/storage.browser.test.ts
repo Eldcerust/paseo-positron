@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { createHostPluginClientBundleStore } from "./index.web";
 
 async function sha256(contents: string) {
@@ -66,16 +66,20 @@ test("a returning open reuses verified bundles on a page without Web Crypto (pla
 test("Tauri loads or replaces a host's bundles in a single invocation", async () => {
   const calls: unknown[][] = [];
   const entry = { id: "panel", clientBundle: "abc", clientBundleHash: await sha256("abc") };
+  vi.stubGlobal("__PASEO_MOBILE__", true);
   const previous = Object.getOwnPropertyDescriptor(window, "__TAURI_INTERNALS__");
   Object.defineProperty(window, "__TAURI_INTERNALS__", {
     configurable: true,
-    value: { async invoke(command: string, args: unknown) {
-      calls.push([command, args]);
-      return [entry];
-    } },
+    value: {
+      async invoke(command: string, args: unknown) {
+        calls.push([command, args]);
+        return [entry];
+      },
+    },
   });
   try {
     const store = createHostPluginClientBundleStore("phone-host");
+    expect(await store.sha256(entry.clientBundle)).toBe(entry.clientBundleHash);
     await store.replace([entry]);
     expect(await store.load()).toEqual([entry]);
     expect(calls).toEqual([
@@ -83,7 +87,23 @@ test("Tauri loads or replaces a host's bundles in a single invocation", async ()
       ["plugin_cache", { host: "phone-host", bundles: null }],
     ]);
   } finally {
+    vi.unstubAllGlobals();
     if (previous) Object.defineProperty(window, "__TAURI_INTERNALS__", previous);
     else Reflect.deleteProperty(window, "__TAURI_INTERNALS__");
+  }
+});
+
+test("Tauri desktop persists plugin bundles without mobile IPC", async () => {
+  const invoke = vi.fn();
+  vi.stubGlobal("__TAURI_INTERNALS__", { invoke });
+  const entry = { id: "panel", clientBundle: "abc", clientBundleHash: await sha256("abc") };
+  const store = createHostPluginClientBundleStore("desktop-host");
+  try {
+    await store.replace([entry]);
+    expect(await createHostPluginClientBundleStore("desktop-host").load()).toEqual([entry]);
+    expect(invoke).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+    await store.replace([]);
   }
 });

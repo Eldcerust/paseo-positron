@@ -22,6 +22,7 @@ await page.exposeFunction('command',async (cmd,args)=>{
 });
 await page.addInitScript(()=>{
  window.__TAURI_INTERNALS__={invoke:window.command};
+ window.__PASEO_MOBILE__=true;
  if(!sessionStorage.seeded){
  localStorage.setItem('@paseo:daemon-registry','[]');
  localStorage.setItem('@paseo:client-id-v1','cid_upgrade_test');

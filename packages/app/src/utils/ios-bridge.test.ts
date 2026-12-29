@@ -2,6 +2,7 @@ import { expect, it, vi } from "vitest";
 
 it("handles native activity, network recovery and cleanup", async () => {
   const events = new EventTarget();
+  vi.stubGlobal("__PASEO_MOBILE__", true);
   vi.stubGlobal("__TAURI_INTERNALS__", {});
   vi.stubGlobal("window", events);
   vi.stubGlobal("document", { hidden: false });

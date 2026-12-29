@@ -1,11 +1,20 @@
-export const mobileBridge = (globalThis as typeof globalThis & {
-  __TAURI_INTERNALS__?: {
-    invoke<T>(name: string, args?: Record<string, unknown>): Promise<T>;
+// Desktop Tauri also exposes IPC, but only the mobile shell registers these commands.
+export function getMobileBridge() {
+  const host = globalThis as typeof globalThis & {
+    __PASEO_MOBILE__?: boolean;
+    __TAURI_INTERNALS__?: {
+      invoke<T>(name: string, args?: Record<string, unknown>): Promise<T>;
+    };
   };
-}).__TAURI_INTERNALS__;
+  return host.__PASEO_MOBILE__ ? host.__TAURI_INTERNALS__ : undefined;
+}
 
-export const iosBridge = (globalThis as typeof globalThis & {__PASEO_ANDROID__?: boolean}).__PASEO_ANDROID__
-  ? undefined : mobileBridge;
+export const mobileBridge = getMobileBridge();
+
+export const iosBridge = (globalThis as typeof globalThis & { __PASEO_ANDROID__?: boolean })
+  .__PASEO_ANDROID__
+  ? undefined
+  : mobileBridge;
 
 export function subscribeIosActivity(update: (active: boolean) => void) {
   if (!mobileBridge || typeof window === "undefined") return () => {};

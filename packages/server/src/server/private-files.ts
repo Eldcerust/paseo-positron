@@ -1,5 +1,15 @@
-import { chmod, mkdir, realpath, rename, rm, writeFile } from "node:fs/promises";
-import { chmodSync, mkdirSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmod, mkdir, open, realpath, rename, rm } from "node:fs/promises";
+import {
+  chmodSync,
+  closeSync,
+  fsyncSync,
+  mkdirSync,
+  openSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 
@@ -18,6 +28,12 @@ function applyPrivateMode(target: string, mode: number): void {
 export function ensurePrivateDirectory(directoryPath: string): void {
   mkdirSync(directoryPath, { recursive: true, mode: PRIVATE_DIRECTORY_MODE });
   applyPrivateMode(directoryPath, PRIVATE_DIRECTORY_MODE);
+}
+
+export async function ensurePrivateDirectoryAsync(directoryPath: string): Promise<void> {
+  await mkdir(directoryPath, { recursive: true, mode: PRIVATE_DIRECTORY_MODE });
+  if (process.platform !== "win32")
+    await chmod(directoryPath, PRIVATE_DIRECTORY_MODE).catch(() => {});
 }
 
 export function ensurePrivateFile(filePath: string): void {
@@ -42,9 +58,28 @@ export function createPrivateFileIfMissing(filePath: string): void {
   }
 }
 
+export interface PrivateWriteOptions {
+  /**
+   * Whether the data is on disk before it replaces the old file. Without it a power cut can leave
+   * an empty file, so pass false only for records that mean nothing after a reboot.
+   */
+  flush?: boolean;
+}
+
+// Not `writeFile`'s `flush` option: Porffor's `node:fs` ignores it.
+function flushFileSync(filePath: string): void {
+  const descriptor = openSync(filePath, "r+");
+  try {
+    fsyncSync(descriptor);
+  } finally {
+    closeSync(descriptor);
+  }
+}
+
 export function writePrivateFileAtomicSync(
   filePath: string,
   data: string | NodeJS.ArrayBufferView,
+  options: PrivateWriteOptions = {},
 ): void {
   ensurePrivateDirectory(path.dirname(filePath));
   const destination = resolveSymlinkedFile(filePath);
@@ -54,6 +89,7 @@ export function writePrivateFileAtomicSync(
   );
   try {
     writeFileSync(temporary, data, { mode: PRIVATE_FILE_MODE });
+    if (options.flush !== false) flushFileSync(temporary);
     renameSync(temporary, destination);
     ensurePrivateFile(destination);
   } catch (error) {
@@ -77,10 +113,12 @@ export async function ensurePrivateFileAsync(filePath: string): Promise<void> {
   await chmod(filePath, PRIVATE_FILE_MODE).catch(() => {});
 }
 
-export async function writePrivateFileAtomic(filePath: string, data: string): Promise<void> {
-  const directory = path.dirname(filePath);
-  await mkdir(directory, { recursive: true, mode: PRIVATE_DIRECTORY_MODE });
-  if (process.platform !== "win32") await chmod(directory, PRIVATE_DIRECTORY_MODE).catch(() => {});
+export async function writePrivateFileAtomic(
+  filePath: string,
+  data: string | NodeJS.ArrayBufferView,
+  options: PrivateWriteOptions = {},
+): Promise<void> {
+  await ensurePrivateDirectoryAsync(path.dirname(filePath));
   const destination = await realpath(filePath).catch((error: NodeJS.ErrnoException) => {
     if (error.code === "ENOENT") return filePath;
     throw error;
@@ -90,7 +128,13 @@ export async function writePrivateFileAtomic(filePath: string, data: string): Pr
     `.${path.basename(destination)}.${process.pid}.${randomUUID()}`,
   );
   try {
-    await writeFile(temporary, data, { mode: PRIVATE_FILE_MODE });
+    const handle = await open(temporary, "wx", PRIVATE_FILE_MODE);
+    try {
+      await handle.writeFile(data);
+      if (options.flush !== false) await handle.sync();
+    } finally {
+      await handle.close();
+    }
     await rename(temporary, destination);
     await ensurePrivateFileAsync(destination);
   } catch (error) {

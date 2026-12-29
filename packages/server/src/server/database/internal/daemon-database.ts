@@ -46,6 +46,11 @@ export interface DaemonDatabase {
   write<T>(fn: (sql: WriteSql) => T): T;
   /** One consistent read. Nested in a read or write, it joins the outer transaction. */
   read<T>(fn: (sql: ReadSql) => T): T;
+  /**
+   * Puts every committed write on disk, or throws. A commit alone survives a crash of the daemon
+   * but not a power cut, so call this before retiring the files that imported records came from.
+   */
+  flush(): void;
   /** Checkpoints the WAL and closes the file. Later calls throw `DatabaseClosedError`. */
   close(): void;
 }
@@ -121,6 +126,8 @@ export function openDaemonDatabase(input: {
     // rollback-journal fsyncs before WAL takes over.
     connection.exec("PRAGMA synchronous = NORMAL");
     if (!schemaStatus.hasVersionsTable && isEmptyDatabase(connection)) {
+      // 16 KiB pages keep most tool-call rows off overflow chains and cut B-tree depth.
+      connection.exec("PRAGMA page_size = 16384");
       connection.exec("PRAGMA auto_vacuum = INCREMENTAL");
     }
     const journalMode = enableWalMode(connection);
@@ -141,7 +148,9 @@ export function openDaemonDatabase(input: {
     }
     if (isFile) {
       try {
-        connection.exec("PRAGMA mmap_size = 268435456");
+        // SQLite clamps mmap_size to min(file_size, SQLITE_MAX_MMAP_SIZE); 16 GiB maps large DBs
+        // past the oldest 256 MiB so active tail reads avoid pread syscalls.
+        connection.exec("PRAGMA mmap_size = 17179869184");
       } catch {
         // Memory-mapped I/O is optional and may be unsupported on some builds or filesystems.
       }
@@ -341,6 +350,7 @@ export class SqliteDaemonDatabase implements DaemonDatabase {
   private state: TransactionState = "none";
   private savepoints = 0;
   private closed = false;
+  private dirty = false;
   private readonly statements = new Map<string, StatementSync>();
   private readonly iterating = new Set<StatementSync>();
   private checkpointer: CheckpointerState = { kind: "on_thread" };
@@ -363,6 +373,17 @@ export class SqliteDaemonDatabase implements DaemonDatabase {
     return this.transaction("read", "BEGIN", fn);
   }
 
+  flush(): void {
+    this.assertOpen();
+    if (this.state !== "none") throw new Error("Cannot flush the database inside a transaction");
+    // A checkpoint syncs the WAL and then the database file. It is refused, not queued, while the
+    // checkpointer thread runs one.
+    const result = this.connection.prepare("PRAGMA wal_checkpoint(FULL)").get() as
+      | { busy: number }
+      | undefined;
+    if (result?.busy) throw new Error("Database WAL checkpoint was blocked; nothing was flushed");
+  }
+
   /**
    * Moves WAL checkpoints to a worker thread, started by the first committed write, so a
    * read-only open starts no thread. Keeps a writer auto-checkpoint backstop so a stalled or
@@ -379,6 +400,13 @@ export class SqliteDaemonDatabase implements DaemonDatabase {
     this.closed = true;
     if (this.checkpointer.kind === "worker" && !this.checkpointer.worker.stop()) {
       this.logger.warn("Database WAL checkpointer did not stop before close");
+    }
+    if (this.dirty) {
+      try {
+        this.connection.exec("PRAGMA incremental_vacuum(256)");
+      } catch (error) {
+        this.logger.debug({ err: error }, "Database incremental vacuum skipped before close");
+      }
     }
     try {
       const result = this.connection.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get() as
@@ -398,7 +426,10 @@ export class SqliteDaemonDatabase implements DaemonDatabase {
     try {
       const result = this.scoped(fn);
       this.connection.exec("COMMIT");
-      if (state === "write") this.startPendingCheckpointer();
+      if (state === "write") {
+        this.dirty = true;
+        this.startPendingCheckpointer();
+      }
       return result;
     } catch (error) {
       if (this.connection.isTransaction) this.connection.exec("ROLLBACK");

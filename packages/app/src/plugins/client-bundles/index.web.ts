@@ -1,22 +1,22 @@
 import { sha256Hex } from "./sha256";
-import type { PluginClientBundle, PluginClientBundleStore } from "@getpaseo/client/internal/daemon-client";
-type NativeWindow = Window & {
-  __TAURI_INTERNALS__?: {
-    invoke<T>(command: string, args: Record<string, unknown>): Promise<T>;
-  };
-};
+import type {
+  PluginClientBundle,
+  PluginClientBundleStore,
+} from "@getpaseo/client/internal/daemon-client";
+import { getMobileBridge } from "@/utils/ios-bridge";
+import { createPluginClientBundleStore } from "./store";
 
 function nativeStore(host: string): PluginClientBundleStore | undefined {
-  const native = typeof window !== "undefined" && (window as NativeWindow).__TAURI_INTERNALS__;
+  const native = getMobileBridge();
   if (!native) return;
   return {
+    sha256: sha256Hex,
     load: () => native.invoke<PluginClientBundle[]>("plugin_cache", { host, bundles: null }),
     async replace(bundles) {
       await native.invoke("plugin_cache", { host, bundles });
     },
   };
 }
-import { createPluginClientBundleStore } from "./store";
 
 const DATABASE_NAME = "paseo-plugin-client-bundles";
 const STORE_NAME = "bundles";
