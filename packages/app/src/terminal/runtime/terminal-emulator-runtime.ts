@@ -765,8 +765,14 @@ export class TerminalEmulatorRuntime {
     };
     registerProtocolQuerySuppression();
 
-    let webglAddonRaf: number | null = requestAnimationFrame(() => {
+    // A retained terminal can mount before its pane has a size. ResizeObserver and
+    // visibilitychange retry startup without polling or allocating a hidden GPU context.
+    let webglAddonRaf: number | null = null;
+    let webglAttempted = false;
+    const startWebgl = () => {
       webglAddonRaf = null;
+      if (document.hidden || !input.root.offsetWidth || !input.root.offsetHeight) return;
+      webglAttempted = true;
       try {
         disposeWebglRenderer();
         webglAddon = new WebglAddon();
@@ -781,7 +787,12 @@ export class TerminalEmulatorRuntime {
       } catch {
         disposeWebglRenderer();
       }
-    });
+    };
+    const scheduleWebgl = () => {
+      if (webglAttempted || webglAddonRaf !== null || document.hidden) return;
+      webglAddonRaf = requestAnimationFrame(startWebgl);
+    };
+    scheduleWebgl();
 
     const restoreDocumentStyles = this.applyDocumentBoundsStyles({
       root: input.root,
@@ -913,6 +924,7 @@ export class TerminalEmulatorRuntime {
     }
 
     const resizeObserver = new ResizeObserver(() => {
+      scheduleWebgl();
       fitAndEmitResize({ shouldClaim: false });
     });
     resizeObserver.observe(input.root);
@@ -928,6 +940,7 @@ export class TerminalEmulatorRuntime {
     window.addEventListener("focus", windowFocusHandler);
 
     const documentVisibilityChangeHandler = () => {
+      scheduleWebgl();
       this.handleVisibilityRestore();
     };
     document.addEventListener("visibilitychange", documentVisibilityChangeHandler);
@@ -940,27 +953,19 @@ export class TerminalEmulatorRuntime {
 
     const fitTimeouts = FIT_TIMEOUT_DELAYS_MS.map((delayMs) =>
       window.setTimeout(() => {
-        fitAndEmitResize({ forceRefresh: true, shouldClaim: false });
+        if (!document.hidden) fitAndEmitResize({ shouldClaim: false });
       }, delayMs),
     );
 
     const fontSet = document.fonts;
     const fontReadyHandler = () => {
+      if (document.hidden || this.terminal !== terminal) return;
       fitAndEmitResize({ forceRefresh: true, shouldClaim: false });
     };
     fontSet?.addEventListener?.("loadingdone", fontReadyHandler);
-    void fontSet?.ready
-      .then(() => {
-        fitAndEmitResize({ forceRefresh: true, shouldClaim: false });
-        return;
-      })
-      .catch(() => {
-        // no-op
-      });
-
-    window.setTimeout(() => {
-      fitAndEmitResize({ forceRefresh: true, shouldClaim: false });
-    }, 0);
+    void fontSet?.ready.then(fontReadyHandler).catch(() => {
+      // no-op
+    });
 
     this.processOutputQueue();
 

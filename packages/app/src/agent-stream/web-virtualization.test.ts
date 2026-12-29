@@ -8,6 +8,7 @@ import {
 import {
   DEFAULT_WEB_MOUNTED_RECENT_STREAM_ITEMS,
   DEFAULT_WEB_PARTIAL_VIRTUALIZATION_THRESHOLD,
+  createRowMeasurements,
   estimateStreamItemHeight,
   findMountedWindowStart,
   MAX_MOUNTED_WEB_WINDOW_ITEMS,
@@ -313,4 +314,25 @@ describe("web virtualization test overrides", () => {
       }
     }
   });
+});
+
+it("releases measurements of discarded messages and reuses unchanged row sizes", () => {
+  const measurements = createRowMeasurements();
+  const segments = {
+    historyVirtualized: [userMessage("offscreen", 0)],
+    historyMounted: [userMessage("mounted", 1)],
+    liveHead: [userMessage("live", 2)],
+  };
+  for (const id of ["offscreen", "mounted", "live"]) measurements.record(id, 400, 24);
+  const mounted = measurements.current.get("mounted");
+  for (let i = 0; i < 1000; i++) {
+    measurements.record("removed-" + i, 400, 48);
+    measurements.record("mounted", 400, 24);
+    measurements.prune(segments);
+  }
+  expect(measurements.current.size).toBeLessThanOrEqual(131);
+  expect(measurements.current.get("offscreen")).toEqual({ width: 400, height: 24 });
+  expect(measurements.current.get("mounted")).toBe(mounted);
+  measurements.record("live", 360, 0);
+  expect(measurements.current.get("live")).toEqual({ width: 360, height: 0 });
 });

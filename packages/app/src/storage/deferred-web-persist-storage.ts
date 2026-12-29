@@ -1,6 +1,9 @@
 import type { PersistStorage, StorageValue } from "zustand/middleware";
 
 const WRITE_DELAY_MS = 48;
+// Splits and panel widths change every frame during a drag. Keep isolated edits fast
+// and bound full layout serialization during a continuous resize.
+const MIN_WRITE_INTERVAL_MS = 250;
 
 /** Coalesces writes to one browser store and initiates the latest write on page exit. */
 export function deferWebPersistWrites<State>(
@@ -11,6 +14,7 @@ export function deferWebPersistWrites<State>(
   let timer: ReturnType<typeof setTimeout> | undefined;
   let active: Promise<unknown> | undefined;
   let reading = 0;
+  let nextWriteAt = 0;
 
   function cancelScheduledWrite() {
     if (timer !== undefined) clearTimeout(timer);
@@ -33,6 +37,7 @@ export function deferWebPersistWrites<State>(
     const write = pending;
     pending = undefined;
     if (!write) return;
+    nextWriteAt = performance.now() + MIN_WRITE_INTERVAL_MS;
     const previous = active;
     const task = Promise.resolve(storage.setItem(write.name, write.value));
     track(previous ? Promise.allSettled([previous, task]) : task);
@@ -64,7 +69,10 @@ export function deferWebPersistWrites<State>(
       pending = { name, value };
       if (timer !== undefined) return;
       page.addEventListener("pagehide", flushOnPageExit);
-      timer = setTimeout(flushDeferred, WRITE_DELAY_MS);
+      timer = setTimeout(
+        flushDeferred,
+        Math.max(WRITE_DELAY_MS, Math.ceil(nextWriteAt - performance.now())),
+      );
     },
     removeItem(name) {
       if (pending?.name === name) {

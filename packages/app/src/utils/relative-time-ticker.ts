@@ -61,8 +61,9 @@ function start(resolution: TickResolution): void {
   const delay = period - (Date.now() % period);
   tier.handle = setTimeout(() => {
     tier.handle = null;
-    notify(tier);
+    // A listener can remove the last subscription during this first notification.
     tier.interval = setInterval(() => notify(tier), period);
+    notify(tier);
   }, delay);
 }
 

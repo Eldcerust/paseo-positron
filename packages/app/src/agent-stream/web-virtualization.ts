@@ -1,3 +1,4 @@
+import type { StreamRenderSegments } from "./model";
 import type { StreamItem } from "@/types/stream";
 import { estimateAssistantMessageHeightFromCache } from "@/utils/assistant-message-height-estimate";
 import {
@@ -34,6 +35,34 @@ export function getWebPartialVirtualizationThreshold(): number {
 
 export function getWebMountedRecentStreamItems(): number {
   return getMountedRecentStreamItems();
+}
+
+/** Keep offscreen measurements for loaded history. Rebuild only after enough rows
+ * have left the stream to justify walking the full history. */
+export function createRowMeasurements() {
+  let sizes = new Map<string, { width: number; height: number }>();
+  return {
+    get current() {
+      return sizes;
+    },
+    record(id: string, width: number, height: number) {
+      const previous = sizes.get(id);
+      if (previous?.width === width && previous.height === height) return;
+      sizes.set(id, { width, height });
+    },
+    prune({ historyVirtualized, historyMounted, liveHead }: StreamRenderSegments) {
+      const loaded = historyVirtualized.length + historyMounted.length + liveHead.length;
+      if (sizes.size <= loaded + Math.max(128, loaded / 4)) return;
+      const retained = new Map<string, { width: number; height: number }>();
+      for (const segment of [historyVirtualized, historyMounted, liveHead]) {
+        for (const row of segment) {
+          const size = sizes.get(row.id);
+          if (size) retained.set(row.id, size);
+        }
+      }
+      sizes = retained;
+    },
+  };
 }
 
 export interface IndexedStreamItem {

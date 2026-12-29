@@ -25,7 +25,7 @@ import { getStreamItemMessageId, type StreamItem } from "@/types/stream";
 import type { Theme } from "@/styles/theme";
 import { WEB_SCROLLBAR_SIZE_PX } from "@/styles/web-scrollbar";
 import { DomOverlayScrollbar } from "@/components/ui/overlay-scrollbar/dom-overlay-scrollbar";
-import { estimateStreamItemHeight } from "./web-virtualization";
+import { createRowMeasurements, estimateStreamItemHeight } from "./web-virtualization";
 import { createReadingAnchor } from "./reading-anchor";
 import type { StreamRenderInput, StreamStrategy, StreamViewportHandle } from "./strategy";
 import { useRevisedHistoryRows } from "./history-row-revision";
@@ -540,7 +540,7 @@ function WebStreamViewport(props: StreamRenderInput & { isMobileBreakpoint: bool
   const syncLayoutResetScheduledRef = useRef(false);
   const historyStartReadyRef = useRef(false);
   const readingAnchor = useMemo(createReadingAnchor, []);
-  const measuredRowHeights = useRef(new Map<string, { width: number; height: number }>());
+  const measuredRowHeights = useMemo(createRowMeasurements, []);
   const mountedRowSnapshotRef = useRef<MountedRowSnapshot>({
     firstRowId: null,
     offsets: new Map(),
@@ -650,6 +650,7 @@ function WebStreamViewport(props: StreamRenderInput & { isMobileBreakpoint: bool
     },
     [
       chatFindRowIndexes,
+      measuredRowHeights,
       rangeProjectionEpoch,
       readContentWidth,
       readingAnchor,
@@ -1021,14 +1022,14 @@ function WebStreamViewport(props: StreamRenderInput & { isMobileBreakpoint: bool
       if (!hasLayoutBox(element, bounds)) {
         hiddenIds.add(id);
         // Clear any stale positive cached height so unmounted virtualized estimates do not retain it.
-        measuredRowHeights.current.set(id, { width, height: 0 });
+        measuredRowHeights.record(id, width, 0);
         continue;
       }
       if (isMountedRow) {
         mountedRowHeightSum += bounds.height;
       }
       const top = bounds.top - viewportTop + scrollTop;
-      measuredRowHeights.current.set(id, { width, height: bounds.height });
+      measuredRowHeights.record(id, width, bounds.height);
       if (isMountedRow && shouldTrackMountedOffsets) {
         mountedOffsets.set(id, {
           topWithoutVirtual: top - virtualSpacerHeight,
@@ -1038,6 +1039,7 @@ function WebStreamViewport(props: StreamRenderInput & { isMobileBreakpoint: bool
       }
       rows.push({ id, top, height: bounds.height });
     }
+    measuredRowHeights.prune(segmentsRef.current);
     mountedRowSnapshotRef.current.firstRowId = firstRowId;
     const nonVirtualFlowHeight =
       VIRTUALIZER_SCROLL_MARGIN_PX +

@@ -130,3 +130,26 @@ it("waits for the active write before removing a snapshot", async () => {
   expect(remove).toHaveBeenCalledExactlyOnceWith("layout");
   expect(writes).toHaveBeenCalledTimes(1);
 });
+
+it("bounds writes during a continuous resize and commits the final layout", async () => {
+  vi.useFakeTimers();
+  const { storage, writes } = fixture();
+  for (let state = 0; state < 125; state++) {
+    storage.setItem("layout", { state });
+    await vi.advanceTimersByTimeAsync(16);
+  }
+  expect(writes.mock.calls.length).toBeLessThanOrEqual(8);
+  await vi.advanceTimersByTimeAsync(250);
+  expect(writes).toHaveBeenLastCalledWith("layout", { state: 124 });
+});
+
+it("flushes a change during the resize cooldown when the page closes", async () => {
+  vi.useFakeTimers();
+  const { storage, writes, page } = fixture();
+  storage.setItem("layout", { state: 1 });
+  await vi.advanceTimersByTimeAsync(50);
+  storage.setItem("layout", { state: 2 });
+  page.dispatchEvent(new Event("pagehide"));
+  await vi.runAllTimersAsync();
+  expect(writes.mock.calls.map(([, value]) => value.state)).toEqual([1, 2]);
+});

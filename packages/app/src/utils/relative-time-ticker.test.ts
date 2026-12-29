@@ -96,4 +96,10 @@ describe("subscribeToRelativeTimeTick", () => {
 
     unsubSurvivor();
   });
+
+  it("stops when the last subscriber leaves on the first aligned tick", () => {
+    const unsubscribe = subscribeToRelativeTimeTick("minute", () => unsubscribe());
+    vi.advanceTimersByTime(MINUTE);
+    expect(activeRelativeTimeTickerCount()).toBe(0);
+  });
 });

@@ -8,9 +8,13 @@ import {
   type TerminalClipboard,
 } from "./terminal-emulator-runtime";
 
+const gpuActivated = vi.hoisted(() => vi.fn());
+
 vi.mock("@xterm/addon-webgl", () => ({
   WebglAddon: class WebglAddon {
-    activate(): void {}
+    activate(): void {
+      gpuActivated();
+    }
     dispose(): void {}
     onContextLoss(): void {}
   },
@@ -320,6 +324,21 @@ afterEach(() => {
 });
 
 describe("terminal emulator runtime in a real browser", () => {
+  it("waits for a visible terminal before starting the GPU renderer once", async () => {
+    gpuActivated.mockClear();
+    const mounted = createTerminalHost({ width: 720, height: 360 });
+    mounted.root.style.display = "none";
+    await nextFrame();
+    await nextFrame();
+    expect(gpuActivated).not.toHaveBeenCalled();
+    mounted.root.style.display = "block";
+    await waitFor({ predicate: () => gpuActivated.mock.calls.length > 0 });
+    mounted.root.style.width = "680px";
+    await nextFrame();
+    await nextFrame();
+    expect(gpuActivated).toHaveBeenCalledTimes(1);
+  });
+
   it("passes configured scrollback to xterm", async () => {
     await page.viewport(900, 600);
     createTerminalHost({ width: 720, height: 360, scrollback: 42_000 });
