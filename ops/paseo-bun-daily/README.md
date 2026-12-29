@@ -1,0 +1,29 @@
+# Daily Paseo Bun builds on CachyOS
+
+The local systemd user timer starts at 04:00 Asia/Jakarta. The 05:00 activation retries a missed or failed run. A successful check skips the retry. A lock prevents overlap. The timer can catch up when the machine resumes before 06:00. It does not wake a sleeping machine. The runner reserves the final 30 seconds for cleanup. It leaves installed clients, live profiles and the user's Git checkout alone.
+
+The job checks the private GitHub main branch and the newest numbered maci0/paseo branch ending in `-bun` or `-tp`. With equal numeric versions it prefers `-bun`. Only changes on the remote branches trigger a build. Uncommitted work and local commits that have not been pushed stay private to the checkout.
+
+## What runs
+
+1. Merge in a disposable clone. The runner borrows existing Git objects when available. It resolves independent edits, reconciles desktop versions and checks for remaining conflicts. Competing edits, rename/delete conflicts or failed checks stop publication. Read the journal for the affected files. A manual resolution pushed to the private main branch becomes the next build input.
+2. Create a shallow build checkout. Download and verify the pinned Linux x64 Node, npm and Bun archives. Copy only the Pill Hub test fixture from the installed plugin. Bubblewrap isolates the build from the home directory. Dependency preparation can access the network. Compilation and tests use a separate network namespace with loopback.
+3. Compile the native Bun AOT engine, Elysia host, Expo web UI and Tauri v2 desktop. Run app type checking, Bun host tests, pairing tests, Chromium regression tests, simulated mobile checks, Rust cache tests and the packaged daemon, CLI, plugin and terminal smoke test.
+4. Verify commit metadata, runtime, target architecture and checksums. Recheck the fork and its base commit, then push a fast-forward update. Publish the Linux desktop and CLI tarballs with both SHA-256 files as a private GitHub prerelease under `bun-daily-v<version>-<commit>`. Compare uploaded digests before publishing. The stable release stays unchanged. A failed upload can resume from the draft on a later run.
+5. Remove the checkout, build tools, temporary profiles, generated assets and compiler output on success or failure. The runner recovers abandoned work on its next start. It keeps the download caches under `~/.cache/paseo-bun-daily`, small JSON records in `~/.local/state/paseo-bun-daily` and the systemd journal. Resource limits are in the service file.
+
+## Operation
+
+Run `./install.sh` from this directory to install or refresh the trusted runner on this machine. It copies reviewed scripts to `~/.local/share/paseo-bun-daily`. Merging upstream never automatically replaces the host-side runner. The first check without a saved baseline builds the current fork. A recorded installation baseline skips previously verified revisions.
+
+The host needs Python 3.14, Git with a working GitHub credential helper, GitHub CLI with write access to the private fork, curl, Bubblewrap, Chromium, pkg-config, the native Linux Tauri prerequisites, stable Rust under rustup, the local Pill Hub fixture and enough free space in /tmp. The systemd user manager needs to be running. User lingering permits logged-out runs.
+
+| Purpose | Command |
+| --- | --- |
+| Inspect the next run | `systemctl --user list-timers paseo-bun-daily.timer` |
+| Inspect the last result | `cat ~/.local/state/paseo-bun-daily/status.json` |
+| Inspect the logs | `journalctl --user -u paseo-bun-daily.service -n 100 --no-pager` |
+| Preview a merge without publishing | `python3 -B ~/.local/share/paseo-bun-daily/runner.py check` |
+| Force an isolated build and test without publishing | `python3 -B ~/.local/share/paseo-bun-daily/runner.py verify` |
+| Test the runner using local repositories | `python3 -B test_daily.py` |
+| Disable scheduling | `systemctl --user disable --now paseo-bun-daily.timer` |

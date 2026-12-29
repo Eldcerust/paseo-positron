@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily Paseo Bun sync at 04:00 Jakarta time, retry at 05:00 if needed
+
+[Timer]
+OnCalendar=*-*-* 04,05:00:00 Asia/Jakarta
+AccuracySec=1min
+Persistent=true
+Unit=paseo-bun-daily.service
+
+[Install]
+WantedBy=timers.target

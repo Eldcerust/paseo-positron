@@ -1,0 +1,23 @@
+[Unit]
+Description=Sync, test and publish the private Paseo Bun Linux build
+Documentation=file:%h/.local/share/paseo-bun-daily/README.md
+
+[Service]
+Type=oneshot
+Environment=PATH=/usr/bin:/bin GIT_TERMINAL_PROMPT=0 GH_PROMPT_DISABLED=1 GH_NO_UPDATE_NOTIFIER=1 PYTHONDONTWRITEBYTECODE=1
+WorkingDirectory=%h/.local/share/paseo-bun-daily
+ExecStart=/usr/bin/python3 -u runner.py daily
+ExecStopPost=/usr/bin/python3 -u runner.py cleanup
+TimeoutStartSec=2h
+TimeoutStopSec=90s
+KillMode=control-group
+UMask=0077
+Nice=12
+IOSchedulingClass=idle
+CPUQuota=400%
+CPUWeight=20
+IOWeight=20
+MemoryHigh=12G
+MemoryMax=16G
+MemorySwapMax=1G
+TasksMax=2048
