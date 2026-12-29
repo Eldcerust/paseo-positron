@@ -298,11 +298,32 @@ export function useCloseAgentListGesture(enabled = true) {
   const commit = useRevisionCommit(showMobileAgent);
   const gate = useGestureGate(enabled);
 
+  const compact = useIsCompactFormFactor();
+  const iosSidebar = Boolean(iosBridge) && compact;
+  useEffect(() => {
+    if (!iosSidebar || !enabled) return;
+    return bindSidebar({
+      begin: () => {
+        startPosition.value = position.value;
+        return beginGesture({ origin: "agent-list", destination: "agent" });
+      },
+      move: (revision, dx) => updateGesture(revision, getMobilePanelGesturePosition({
+        origin: "agent-list", destination: "agent", startPosition: startPosition.value,
+        translationX: dx, width,
+      })),
+      cancel: cancelGesture,
+      finish: (startedRevision, close) => {
+        const result = finishGesture({ startedRevision, target: close ? "agent" : "agent-list", success: true });
+        if (result) commit(result);
+      },
+    }, -1);
+  }, [iosSidebar, enabled, position, startPosition, width, beginGesture, updateGesture, cancelGesture, finishGesture, commit]);
+
   const gesture = useMemo(
     () =>
       Gesture.Pan()
         .withRef(leftCloseGestureRef)
-        .enabled(hasTouchScreen)
+        .enabled(hasTouchScreen && !iosSidebar)
         .manualActivation(true)
         .onTouchesDown((event, stateManager) => {
           if (isMobilePanelGestureCurrent(motionState.value, startedRevision.value)) {
@@ -402,6 +423,7 @@ export function useCloseAgentListGesture(enabled = true) {
       commit,
       gate,
       hasTouchScreen,
+      iosSidebar,
       finishGesture,
       leftCloseGestureRef,
       motionState,

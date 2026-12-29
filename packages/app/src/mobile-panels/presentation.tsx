@@ -121,6 +121,7 @@ export function MobilePanelOverlay({
         accessibilityElementsHidden={!isOpen}
         collapsable={false}
         importantForAccessibility={isOpen ? "auto" : "no-hide-descendants"}
+        testID={panel === "agent-list" && !docked ? "agent-list-overlay" : undefined}
         nativeID={`${panel}-gesture-host-${hostId}`}
         pointerEvents={isWeb ? undefined : "box-none"}
         style={[
