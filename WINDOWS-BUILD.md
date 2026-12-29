@@ -1,6 +1,6 @@
 # Windows x64 desktop build
 
-This repository contains the Paseo Bun source directly. It starts at maci0/paseo commit `95812a9a8920fd3d6586a464519ab024b65e5864` (0.22.4-bun.8). There is no packaging submodule to initialize.
+This repository contains the Paseo Bun source directly. It includes maci0/paseo through commit `e0165b33419ee66dbb808cdc32918e79e1f7ee4f` (0.22.4-bun.9). There is no packaging submodule to initialize.
 
 Use Windows x64 with Git, Node.js 24 and npm, Bun 1.5.0 with AOT support, stable Rust for MSVC, Visual Studio Build Tools with Desktop development with C++ and the Windows SDK, and WebView2. Use a short checkout path to avoid Windows path length issues.
 

@@ -73,6 +73,7 @@ import {
   BufferedPluginSubscription,
   type PluginRuntimeSubscription,
 } from "./runtime-subscription.js";
+import { isProviderProcessMessage, ServedProviderProcesses } from "./provider-process-tunnel.js";
 import { PluginSessionSocket } from "./session-socket.js";
 import { InternalPluginChild } from "./internal-child.js";
 import { isNativeBuild, spawnNativeSidecar } from "./native-sidecar.js";
@@ -221,6 +222,7 @@ interface PendingProviderSend {
 
 interface RemoteProviderConnection {
   request: ProviderConnectRequest;
+  processes: ServedProviderProcesses | null;
   capabilities: readonly string[];
   listeners: Set<(event: ProviderEvent) => void>;
   pendingSends: Map<string, PendingProviderSend>;
@@ -408,9 +410,6 @@ function resolveWorkerExecArgv(): string[] {
 }
 
 export function spawnPluginChild(forkChild: typeof fork = fork): PluginChild {
-  if (isNativeBuild()) {
-    return spawnNativeSidecar("plugin-process", ["ignore", "pipe", "pipe", "ipc"]) as PluginChild;
-  }
   const workerPath = fileURLToPath(resolveWorkerUrl());
   if ("paseoAot" in globalThis) {
     const aotEnv = { ...process.env };
@@ -864,8 +863,19 @@ export class PluginRuntime {
       rejectClosed = reject;
     });
     void closed.catch(() => undefined);
+    const { openProcess, ...rest } = request;
+    const offer = openProcess
+      ? rest
+      : {
+          ...rest,
+          capabilities: rest.capabilities.filter((name) => name !== "session.host_process"),
+        };
+    const { child } = loaded;
     const state: RemoteProviderConnection = {
-      request,
+      request: offer,
+      processes: openProcess
+        ? new ServedProviderProcesses(connectionId, openProcess, (message) => send(child, message))
+        : null,
       capabilities: [],
       listeners: new Set(),
       pendingSends: new Map(),
@@ -892,7 +902,7 @@ export class PluginRuntime {
       type: "provider.connect",
       providerId,
       connectionId,
-      request,
+      request: offer,
     }).catch((error) => {
       clearTimeout(timeout);
       this.abandonProviderConnect(loaded, connectionId, state, error);
@@ -1413,13 +1423,17 @@ export class PluginRuntime {
         sessionClosed: null,
       };
     }
+    // A native build's compiler returns the plugin's executable instead of its code.
+    const native = isNativeBuild();
     return this.launchPlugin({
       pluginId,
       name: manifest.name ?? pluginId,
       pluginDirectory: directory,
       requirements: manifest.requirements,
-      child: this.spawnChild(),
-      bundle: serverBundle,
+      child: native
+        ? (spawnNativeSidecar(serverBundle, ["ignore", "pipe", "pipe", "ipc"]) as PluginChild)
+        : this.spawnChild(),
+      bundle: native ? "" : serverBundle,
       clientBundle: bundles.clientBundle ?? "",
     });
   }
@@ -1709,20 +1723,27 @@ export class PluginRuntime {
     }
   }
 
+  private handleProviderTombstone(
+    loaded: LoadedPlugin,
+    message: PluginProcessMessage & { connectionId: string },
+  ): void {
+    if (!loaded.providerConnectionTombstones.has(message.connectionId)) return;
+    if (message.type === "provider.connected" && loaded.child?.connected) {
+      void send(loaded.child, {
+        type: "provider.close",
+        connectionId: message.connectionId,
+      }).catch(() => undefined);
+    }
+    if (message.type === "provider.closed" || message.type === "provider.connect_failed") {
+      loaded.providerConnectionTombstones.delete(message.connectionId);
+    }
+  }
+
   private handleProviderMessage(loaded: LoadedPlugin, message: PluginProcessMessage): void {
     if (!("connectionId" in message)) return;
     const state = loaded.providerConnections.get(message.connectionId);
     if (!state) {
-      if (!loaded.providerConnectionTombstones.has(message.connectionId)) return;
-      if (message.type === "provider.connected" && loaded.child?.connected) {
-        void send(loaded.child, {
-          type: "provider.close",
-          connectionId: message.connectionId,
-        }).catch(() => undefined);
-      }
-      if (message.type === "provider.closed" || message.type === "provider.connect_failed") {
-        loaded.providerConnectionTombstones.delete(message.connectionId);
-      }
+      this.handleProviderTombstone(loaded, message);
       return;
     }
     if (message.type === "provider.connected") {
@@ -1743,6 +1764,10 @@ export class PluginRuntime {
       } else pending.reject(new Error(message.error));
       return;
     }
+    if (isProviderProcessMessage(message)) {
+      state.processes?.handle(message);
+      return;
+    }
     if (message.type === "provider.event") {
       this.publishProviderEvent(loaded, message.connectionId, state, message.event);
       return;
@@ -1754,6 +1779,7 @@ export class PluginRuntime {
         return;
       }
       state.closed = true;
+      state.processes?.end();
       this.rejectProviderSends(state, "Provider connection closed");
       state.resolveClosed();
     }
@@ -1978,6 +2004,7 @@ export class PluginRuntime {
 
   private failRemoteProviderConnection(state: RemoteProviderConnection, error: Error): void {
     if (state.closed) return;
+    state.processes?.end();
     for (const sessionId of state.sessions.keys()) {
       const event: ProviderEvent = {
         type: "session.runtime_failed",

@@ -118,6 +118,8 @@ import type { LocalSpeechProviderConfig } from "./speech/providers/local/config.
 import type { RequestedSpeechProviders } from "./speech/speech-types.js";
 import { createSpeechService, type SpeechService } from "./speech/speech-runtime.js";
 import { createSpeechSettingsOwner } from "./speech/speech-settings.js";
+import { ensureUnarchivedAgentLoaded } from "./agent/agent-loading.js";
+import { AgentProcessStore } from "./agent/agent-process/agent-process-store.js";
 import { AgentManager } from "./agent/agent-manager.js";
 import {
   createStoredAgentTimeline,
@@ -529,9 +531,10 @@ function createBootstrapManagedProcessRegistry(
 
 async function reconcileManagedProcessLedger(
   managedProcesses: ManagedProcessRegistry,
+  inUse: ReadonlySet<number>,
   logger: Logger,
 ): Promise<void> {
-  const reapResult = await managedProcesses.reapStale();
+  const reapResult = await managedProcesses.reapStale(inUse);
   if (reapResult.checked > 0 || reapResult.errors.length > 0) {
     logger.info(reapResult, "Managed helper process ledger reconciled");
   }
@@ -868,10 +871,16 @@ async function assemblePaseoDaemon({
   const daemonKeyPair = keyPairResult.value;
   const terminalManager = terminalManagerResult.value;
   const managedProcesses = createBootstrapManagedProcessRegistry(config, logger);
+  const agentProcesses = new AgentProcessStore({ paseoHome: config.paseoHome, logger });
+  await agentProcesses.collect();
   // Reconcile the helper-process ledger in the background so it never blocks the
   // daemon from coming up; terminating a live leftover can take a few seconds.
   // Best-effort, so a failure is logged here rather than crashing startup.
-  void reconcileManagedProcessLedger(managedProcesses, logger).catch((error) => {
+  void reconcileManagedProcessLedger(
+    managedProcesses,
+    agentProcesses.interruptedServers(),
+    logger,
+  ).catch((error) => {
     logger.warn({ err: error }, "Failed to reconcile managed helper process ledger");
   });
   let relayRuntime: RelayRuntime | null = null;
@@ -883,8 +892,8 @@ async function assemblePaseoDaemon({
   });
 
   // Per-agent capability tokens authenticating local agent processes to the
-  // Agent MCP endpoint (/_internal/mcp/agents). Random 256-bit tokens kept strictly in
-  // memory and revoked on close, archive, delete, or daemon shutdown.
+  // Agent MCP endpoint (/_internal/mcp/agents). Random 256-bit tokens, revoked on close,
+  // archive, delete, or daemon shutdown.
   const agentMcpTokens = new AgentMcpTokenRegistry();
 
   const listenTarget = parseListenString(splitListen(config.listen)[0]);
@@ -1244,6 +1253,7 @@ async function assemblePaseoDaemon({
       workspaceGitService.onWorkspaceStateMayHaveChanged(cwd);
     },
     mcpTokenRegistry: agentMcpTokens,
+    agentProcesses,
     hasActiveVoiceTools,
     resolvePaseoToolPolicy: (provider) =>
       resolvePaseoToolPolicy(provider, daemonConfigStore.get().providers),
@@ -1300,6 +1310,14 @@ async function assemblePaseoDaemon({
   await agentStorage.initialize();
   const restartRecovery = createRestartRecovery({
     storage: agentStorage,
+    processes: {
+      agentIds: () => agentProcesses.interruptedAgentIds(),
+      takeOver: async (agentId) => {
+        await ensureUnarchivedAgentLoaded(agentId, { agentManager, agentStorage, logger });
+        return agentProcesses.wasTakenOver(agentId);
+      },
+      discard: (agentId) => agentProcesses.discard(agentId),
+    },
     settings: () => ({
       enabled: daemonConfigStore.get().resumeOnStartup === true,
       prompt: daemonConfigStore.get().resumePrompt ?? "Resume working.",
@@ -1308,6 +1326,8 @@ async function assemblePaseoDaemon({
       !record.workspaceId || !(await workspaceRegistry?.get(record.workspaceId))?.archivedAt,
     dispatch: (agentId, prompt) => {
       if (!wsServer) throw new Error("Daemon is not accepting agent messages");
+      // A client can prompt the agent first while slow plugins hold back its resume.
+      if (agentManager.getAgent(agentId)?.lifecycle === "running") return Promise.resolve();
       return sendPromptToAgent({
         agentMessages: wsServer.agentMessages,
         agentId,
@@ -2266,6 +2286,8 @@ async function assemblePaseoDaemon({
 
   logger.info({ elapsed: elapsed() }, "Bootstrap complete, ready to start listening");
 
+  let stopping = false;
+
   const start = async () => {
     let mainStarted = false;
     try {
@@ -2481,9 +2503,13 @@ async function assemblePaseoDaemon({
             if (pluginStartResult.status === "rejected") {
               throw pluginStartResult.reason;
             }
+            const pendingPluginStarts = pluginRuntime.pendingStarts;
             // Scheduled runs open agents, so dispatch waits until plugins have started.
-            await scheduleService.start();
-            providerSnapshotManager.settlePluginProviders();
+            const startSchedules = async () => {
+              await scheduleService.start();
+              providerSnapshotManager.settlePluginProviders();
+            };
+            if (!pendingPluginStarts) await startSchedules();
             connectAgentMessageLifecycle(wsServer.agentMessages, wsServer.agentQueue, (agentId) =>
               wsServer?.evictAgentNotificationState(agentId),
             );
@@ -2492,7 +2518,18 @@ async function assemblePaseoDaemon({
               waitForResume: (agentId) =>
                 restartRecovery.waitForResume(agentId, new AbortController().signal),
             });
-            restartRecovery.resumePending();
+            if (pendingPluginStarts) {
+              void (async () => {
+                await pendingPluginStarts;
+                if (stopping) return;
+                await startSchedules();
+                if (!stopping) restartRecovery.resumePending();
+              })().catch((error) => {
+                logger.error({ err: error }, "Failed to start schedules after plugins");
+              });
+            } else {
+              restartRecovery.resumePending();
+            }
             // Restore PR watches before subscriptions evaluate whether targets have settled.
             await changeRequestWatches.start();
             await agentSubscriptions.start();
@@ -2558,6 +2595,7 @@ async function assemblePaseoDaemon({
       speechService.start();
       scriptHealthMonitor.start();
     } catch (error) {
+      stopping = true;
       await scheduleService.stop().catch(() => undefined);
       agentMcpTokens.clear();
       await ownerListener?.close().catch(() => undefined);
@@ -2592,6 +2630,7 @@ async function assemblePaseoDaemon({
   };
 
   const stop = async (options?: { keepTerminals?: boolean }) => {
+    stopping = true;
     try {
       const keepTerminals = options?.keepTerminals === true;
       let terminalShutdownError: unknown = null;
