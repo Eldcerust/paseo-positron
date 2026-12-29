@@ -60,7 +60,13 @@ function UrlLinkMenu({ link }: { link: Extract<OpenedLink, { kind: "link" }> }):
     });
   }, [t, toast, url]);
   const copy = useCallback(() => {
-    void Clipboard.setStringAsync(url).then(
+    const native = (globalThis as typeof globalThis & {
+      __TAURI_INTERNALS__?: { invoke(command: string, args: { url: string }): Promise<void> };
+    }).__TAURI_INTERNALS__;
+    const write = native && /^https?:\/\//i.test(url)
+      ? native.invoke("copy_link_url", { url })
+      : Clipboard.setStringAsync(url);
+    void write.then(
       () => toast.copied(t("workspace.linkActions.linkCopiedLabel")),
       () => toast.error(t("workspace.tabs.toasts.copyFailed")),
     );

@@ -9,6 +9,7 @@ export const MOBILE_PANEL_OPEN_EDGE_WIDTH = 32;
  * from: interior horizontal scrollers (terminals, code blocks, diffs) keep their swipes there.
  */
 export interface MobilePanelOpenEdge {
+  width?: number;
   startX: number;
   windowWidth: number;
 }
@@ -35,7 +36,7 @@ export function isTouchInBottomSafeArea(input: MobilePanelBottomInset): boolean 
 function startsAtOpenEdge(edge: MobilePanelOpenEdge, direction: MobilePanelGestureDirection) {
   "worklet";
   return direction === 1
-    ? edge.startX <= MOBILE_PANEL_OPEN_EDGE_WIDTH
+    ? edge.startX <= (edge.width ?? MOBILE_PANEL_OPEN_EDGE_WIDTH)
     : edge.startX >= edge.windowWidth - MOBILE_PANEL_OPEN_EDGE_WIDTH;
 }
 

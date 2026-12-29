@@ -62,3 +62,28 @@ test("a returning open reuses verified bundles on a page without Web Crypto (pla
     await store.replace([]);
   }
 });
+
+test("Tauri loads or replaces a host's bundles in a single invocation", async () => {
+  const calls: unknown[][] = [];
+  const entry = { id: "panel", clientBundle: "abc", clientBundleHash: await sha256("abc") };
+  const previous = Object.getOwnPropertyDescriptor(window, "__TAURI_INTERNALS__");
+  Object.defineProperty(window, "__TAURI_INTERNALS__", {
+    configurable: true,
+    value: { async invoke(command: string, args: unknown) {
+      calls.push([command, args]);
+      return [entry];
+    } },
+  });
+  try {
+    const store = createHostPluginClientBundleStore("phone-host");
+    await store.replace([entry]);
+    expect(await store.load()).toEqual([entry]);
+    expect(calls).toEqual([
+      ["plugin_cache", { host: "phone-host", bundles: [entry] }],
+      ["plugin_cache", { host: "phone-host", bundles: null }],
+    ]);
+  } finally {
+    if (previous) Object.defineProperty(window, "__TAURI_INTERNALS__", previous);
+    else Reflect.deleteProperty(window, "__TAURI_INTERNALS__");
+  }
+});

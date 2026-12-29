@@ -115,3 +115,15 @@ describe("mobile panel gesture intent", () => {
     expect(isTouchInBottomSafeArea({ startY: 0, windowHeight: 0, bottomInset: 34 })).toBe(false);
   });
 });
+
+it("allows a right swipe from the left half while preserving vertical scroll and blocked surfaces", () => {
+  const intent = (startX: number, deltaY: number, openGesturesBlocked = false) =>
+    resolveMobilePanelGestureIntent({
+      enabled: true, deltaX: 28, deltaY, direction: 1, openGesturesBlocked,
+      openEdge: { startX, windowWidth: 390, width: 195 },
+    });
+  expect(intent(160, 4)).toBe("activate");
+  expect(intent(160, 40)).toBe("fail");
+  expect(intent(160, 4, true)).toBe("fail");
+  expect(intent(220, 4)).toBe("fail");
+});

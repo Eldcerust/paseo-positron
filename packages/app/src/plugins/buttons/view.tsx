@@ -405,6 +405,7 @@ function ButtonControl({ view }: { view: ButtonView }) {
       {expanded ? (
         <PluginPopoverSurface
           sheetTitle={button.title}
+          testID={composer && entry.installation.id === "pill-hub" ? "paseo-pill-hub" : undefined}
           side={composer ? "top" : "bottom"}
           align={composer ? "start" : "end"}
           offset={composer ? 12 : 4}

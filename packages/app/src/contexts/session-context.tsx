@@ -1,3 +1,6 @@
+import { iosBridge } from "../utils/ios-bridge";
+import { trackRuns } from "../utils/ios-runs";
+import { subscribeIosActivity } from "../utils/ios-bridge";
 import { useRef, ReactNode, useCallback, useEffect } from "react";
 import { Buffer } from "buffer";
 import { AppState } from "react-native";
@@ -138,6 +141,17 @@ function SessionProviderInternal({ children, serverId, client }: SessionProvider
   const voiceAudioEngine = useVoiceAudioEngineOptional();
   const queryClient = useQueryClient();
   const isConnected = useHostRuntimeIsConnected(serverId);
+  const runs = useSessionStore((state) => {
+    if (!iosBridge || !isConnected) return null;
+    const session = state.sessions[serverId];
+    if (!session?.hasHydratedAgents) return null;
+    let count = 0;
+    for (const agent of session.agents.values()) {
+      if (agent.turn.phase !== "idle") count++;
+    }
+    return count;
+  });
+  useEffect(() => trackRuns(serverId, runs), [serverId, runs]);
   // COMPAT(pluginNotifications): added in v0.18.0, remove gate after 2027-06-01.
   const supportsPluginNotifications =
     useHostFeature(serverId, "pluginNotifications") ||
@@ -175,8 +189,16 @@ function SessionProviderInternal({ children, serverId, client }: SessionProvider
     const subscription = AppState.addEventListener("change", (nextState) => {
       appStateRef.current = nextState;
     });
+    const unsubscribe = subscribeIosActivity((active) => {
+      appStateRef.current = active ? "active" : "background";
+      // WKWebView can suspend before delivering the hidden transition.
+      const sync = viewedTimelineSyncRef.current;
+      sync?.setActive(false);
+      if (active) sync?.setActive(true);
+    });
 
     return () => {
+      unsubscribe();
       subscription.remove();
     };
   }, []);

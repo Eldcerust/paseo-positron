@@ -1,3 +1,4 @@
+import { subscribeIosActivity } from "../utils/ios-bridge";
 import type { AppState } from "react-native";
 import type { ActiveWorkspaceSelection } from "@/stores/navigation-active-workspace-store";
 import type {
@@ -262,5 +263,9 @@ export function bindHostRuntimeAppState(
     store.setAppVisible(state === "active");
   });
   store.setAppVisible(appState.currentState === "active");
-  return () => subscription.remove();
+  const unsubscribe = subscribeIosActivity((active) => store.setAppVisible(active));
+  return () => {
+    unsubscribe();
+    subscription.remove();
+  };
 }

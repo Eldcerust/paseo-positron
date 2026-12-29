@@ -1,4 +1,21 @@
 import { sha256Hex } from "./sha256";
+import type { PluginClientBundle, PluginClientBundleStore } from "@getpaseo/client/internal/daemon-client";
+type NativeWindow = Window & {
+  __TAURI_INTERNALS__?: {
+    invoke<T>(command: string, args: Record<string, unknown>): Promise<T>;
+  };
+};
+
+function nativeStore(host: string): PluginClientBundleStore | undefined {
+  const native = typeof window !== "undefined" && (window as NativeWindow).__TAURI_INTERNALS__;
+  if (!native) return;
+  return {
+    load: () => native.invoke<PluginClientBundle[]>("plugin_cache", { host, bundles: null }),
+    async replace(bundles) {
+      await native.invoke("plugin_cache", { host, bundles });
+    },
+  };
+}
 import { createPluginClientBundleStore } from "./store";
 
 const DATABASE_NAME = "paseo-plugin-client-bundles";
@@ -19,6 +36,8 @@ function openDatabase(): Promise<IDBDatabase> {
 }
 
 export function createHostPluginClientBundleStore(serverId: string) {
+  const native = nativeStore(serverId);
+  if (native) return native;
   const prefix = `${encodeURIComponent(serverId)}/`;
   const range = () => IDBKeyRange.bound(prefix, `${prefix}\uffff`);
   async function run<T>(

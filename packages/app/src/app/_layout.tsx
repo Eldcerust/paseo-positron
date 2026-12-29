@@ -1,3 +1,4 @@
+import { iosBridge } from "../utils/ios-bridge";
 import { useHardwareKeyboardPresent } from "@/keyboard";
 import { LaunchScreen, useNativeSplashLaunchCommit } from "@/native-splash";
 import {
@@ -871,7 +872,7 @@ function SettingsRouteEntryBridge() {
 
 function AppShell() {
   useEffect(() => {
-    if (getDesktopHost()) void ensureOsNotificationPermission();
+    if (iosBridge || getDesktopHost()) void ensureOsNotificationPermission();
   }, []);
   const pathname = usePathname();
   const hosts = useHosts();

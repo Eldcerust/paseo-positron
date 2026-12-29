@@ -237,6 +237,7 @@ function InteractiveWebLink({ link, anchorProps, plainText, children }: LinkRend
   const anchor = (
     <a
       {...copyAnchorProps}
+      data-paseo-link={openLinkMenu && /^https?:\/\//i.test(resolvedHref) ? "true" : undefined}
       href={resolvedHref}
       style={anchorStyle}
       onMouseEnter={handleMouseEnter}

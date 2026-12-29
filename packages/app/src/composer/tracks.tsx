@@ -69,7 +69,7 @@ export function ComposerTrackBar({
       pointerEvents="box-none"
     >
       <View ref={trackViewportRef} style={styles.trackViewport} pointerEvents="box-none">
-        <GestureDetector gesture={scrollGesture}>
+        <GestureDetector gesture={scrollGesture} touchAction="pan-x">
           <Animated.ScrollView
             testID="composer-track-scroll"
             style={styles.trackScroller}

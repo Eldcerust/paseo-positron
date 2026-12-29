@@ -532,7 +532,7 @@ function MenuSheetSurface({
       // content scrolls, so dragging it would fight that scroll.
       enableDynamicSizing={!fillPage}
       snapPoints={fillPage ? FULL_SHEET_SNAP_POINTS : undefined}
-      enableContentPanningGesture={!fillPage}
+      enableContentPanningGesture={!fillPage && testID !== "paseo-pill-hub"}
       maxDynamicContentSize={maxDynamicContentSize}
       onChange={handleSheetChange}
       onDismiss={handleDismiss}

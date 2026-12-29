@@ -1,3 +1,4 @@
+import { iosBridge, subscribeIosActivity } from "../utils/ios-bridge";
 import { useEffect, useRef } from "react";
 import { AppState } from "react-native";
 import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
@@ -48,7 +49,7 @@ export function useClientActivity({
           clientRef.current.sendHeartbeat(payload);
         },
       },
-      deviceType: isWeb ? "web" : "mobile",
+      deviceType: isWeb && !iosBridge ? "web" : "mobile",
       initialFocusedAgentId: focusedAgentId,
       initialFocusedTerminalId: focusedTerminalId,
       initialAppVisible: AppState.currentState === "active",
@@ -64,7 +65,14 @@ export function useClientActivity({
       tracker.notifyAppVisibility(nextState === "active");
       tracker.sendHeartbeat();
     });
-    return () => subscription.remove();
+    const unsubscribe = subscribeIosActivity((active) => {
+      tracker.notifyAppVisibility(active);
+      tracker.sendHeartbeat();
+    });
+    return () => {
+      unsubscribe();
+      subscription.remove();
+    };
   }, [tracker]);
 
   // Track touches and typing on native, where the DOM listeners below don't exist.

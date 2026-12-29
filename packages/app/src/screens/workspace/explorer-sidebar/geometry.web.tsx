@@ -1,3 +1,4 @@
+import { HEADER_TOP_PADDING_MOBILE } from "@/constants/layout";
 import { useCallback, useState } from "react";
 import { View, StyleSheet } from "react-native";
 import { ResizeHandle } from "@/components/resize-handle";
@@ -11,6 +12,8 @@ export function useExplorerGeometry({
   width,
   minWidth,
   containerWidth,
+  insets,
+  overlay,
   onResize,
 }: ExplorerGeometryInput): ExplorerGeometry {
   const [previewWidth, setPreviewWidth] = useState<number | null>(null);
@@ -47,7 +50,11 @@ export function useExplorerGeometry({
   return {
     dockWidth: requestedWidth,
     dragging: false,
-    panelStyle: undefined,
+    panelStyle: {
+      paddingTop: insets.top + (overlay && insets.top > 0 ? HEADER_TOP_PADDING_MOBILE : 0),
+      paddingLeft: overlay ? insets.left : 0,
+      paddingRight: overlay ? insets.right : 0,
+    },
     resizeHandle: (
       <View style={styles.resize}>
         <ResizeHandle

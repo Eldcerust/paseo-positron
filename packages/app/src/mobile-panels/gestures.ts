@@ -1,4 +1,6 @@
-import { createContext, useContext, useRef, type RefObject, useCallback, useMemo } from "react";
+import { iosBridge } from "../utils/ios-bridge";
+import { bindSidebar } from "./ios-sidebar";
+import { useEffect, createContext, useContext, useRef, type RefObject, useCallback, useMemo } from "react";
 import { Platform } from "react-native";
 import { Gesture, PointerType, type GestureType } from "react-native-gesture-handler";
 import { useDerivedValue, useSharedValue } from "react-native-reanimated";
@@ -123,6 +125,7 @@ export function useOpenAgentListGesture(enabled: boolean) {
   // Phone web keeps interior swipes for the page's horizontal scrollers; the wide overlay opens
   // from anywhere in the workspace.
   const isCompact = useIsCompactFormFactor();
+  const iosSidebar = Boolean(iosBridge) && isCompact;
   const openFromEdgeOnly = isWeb && isCompact;
   const horizontalScroll = useHorizontalScrollOptional();
   const { startedRevision, startPosition, touchStartX, touchStartY } = useGestureState();
@@ -130,11 +133,31 @@ export function useOpenAgentListGesture(enabled: boolean) {
   const commit = useRevisionCommit(showMobileAgentList);
   const gate = useGestureGate(enabled);
 
+  useEffect(() => {
+    if (!iosSidebar || !enabled) return;
+    return bindSidebar({
+      begin: () => {
+        if (openGesturesBlocked.value) return -1;
+        startPosition.value = position.value;
+        return beginGesture({ origin: "agent", destination: "agent-list" });
+      },
+      move: (revision, dx) => updateGesture(revision, getMobilePanelGesturePosition({
+        origin: "agent", destination: "agent-list", startPosition: startPosition.value,
+        translationX: dx, width,
+      })),
+      cancel: cancelGesture,
+      finish: (startedRevision, open) => {
+        const result = finishGesture({ startedRevision, target: open ? "agent-list" : "agent", success: true });
+        if (result) commit(result);
+      },
+    });
+  }, [iosSidebar, enabled, openGesturesBlocked, position, startPosition, width, beginGesture, updateGesture, cancelGesture, finishGesture, commit]);
+
   return useMemo(
     () =>
       Gesture.Pan()
         .withRef(leftOpenGestureRef)
-        .enabled(hasTouchScreen)
+        .enabled(hasTouchScreen && !iosSidebar)
         .manualActivation(true)
         .onTouchesDown((event, stateManager) => {
           if (isMobilePanelGestureCurrent(motionState.value, startedRevision.value)) {
@@ -242,6 +265,7 @@ export function useOpenAgentListGesture(enabled: boolean) {
       horizontalScroll?.isAnyScrolledRight,
       leftOpenGestureRef,
       motionState,
+      iosSidebar,
       openFromEdgeOnly,
       openGesturesBlocked,
       position,

@@ -1,4 +1,7 @@
-import { useCallback, useMemo } from "react";
+import { iosBridge } from "@/utils/ios-bridge";
+import { activityAction } from "@/utils/ios-runs";
+import { Button } from "react-native";
+import { memo, useRef, useEffect, useState, useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Text, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
@@ -215,6 +218,7 @@ export function NotificationsSection() {
 
   return (
     <View>
+      {iosBridge ? <LiveActivitySettings /> : null}
       <SettingsSection
         title={t("settings.notifications.title")}
         testID="notifications-master-section"
@@ -343,3 +347,35 @@ const styles = StyleSheet.create((theme) => ({
     fontSize: theme.fontSize.sm,
   },
 }));
+
+const LiveActivitySettings = memo(function LiveActivitySettings() {
+  const [status, setStatus] = useState("Checking ActivityKit…");
+  const revision = useRef(0);
+  const request = useCallback(async (action: "start" | "stop" | "status") => {
+    const id = ++revision.current;
+    try {
+      const result = await activityAction(action);
+      if (id === revision.current && result) setStatus(result);
+    } catch (error) {
+      if (id === revision.current) setStatus(String(error));
+    }
+  }, []);
+  useEffect(() => {
+    void request("status");
+    return () => { revision.current++; };
+  }, [request]);
+  return (
+    <SettingsSection title="Live Activities">
+      <SettingsCard>
+        <View style={{ flexDirection: "row", justifyContent: "space-evenly", padding: 12 }}>
+          <Button title="Start" onPress={() => request("start")} />
+          <Button title="Stop" onPress={() => request("stop")} />
+          <Button title="Check status" onPress={() => request("status")} />
+        </View>
+        <View style={{ minHeight: 118 }}>
+          <SettingsRow label="Lock Screen and Dynamic Island" hint={status} />
+        </View>
+      </SettingsCard>
+    </SettingsSection>
+  );
+});

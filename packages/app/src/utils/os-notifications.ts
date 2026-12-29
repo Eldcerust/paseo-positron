@@ -1,3 +1,4 @@
+import { iosBridge } from "./ios-bridge";
 import { Asset } from "expo-asset";
 import { getDesktopHost } from "@/desktop/host";
 import { parseNotificationOpenTarget, WEB_NOTIFICATION_CLICK_EVENT } from "@/notification-open";
@@ -89,6 +90,7 @@ async function ensureNotificationPermission(): Promise<boolean> {
 }
 
 export async function ensureOsNotificationPermission(): Promise<boolean> {
+  if (iosBridge) return iosBridge.invoke<boolean>("ios_notify", { payload: null }).catch(() => false);
   if (isNative) {
     return false;
   }
@@ -145,6 +147,7 @@ function attachWebClickHandler(
 }
 
 export async function sendOsNotification(payload: OsNotificationPayload): Promise<boolean> {
+  if (iosBridge) return iosBridge.invoke<boolean>("ios_notify", { payload: payload }).catch(() => false);
   // Mobile/native notifications should be remote push only.
   if (isNative) {
     return false;
