@@ -18,20 +18,29 @@
   function layout() {
     const root = document.documentElement;
     if (!root) return;
-    if (window.__PASEO_ANDROID__ || !viewport || viewport.scale !== 1 || innerHeight - viewport.height < 80) {
-      root.removeAttribute('data-paseo-keyboard');
+    if (!viewport || viewport.scale !== 1 || innerHeight - viewport.height < 80) {
+      if (root.hasAttribute('data-paseo-keyboard')) root.removeAttribute('data-paseo-keyboard');
       return;
     }
     root.style.setProperty('--paseo-height', viewport.height + 'px');
     root.style.setProperty('--paseo-top', viewport.pageTop + 'px');
     root.setAttribute('data-paseo-keyboard','');
   }
-  viewport?.addEventListener('resize', layout);
-  viewport?.addEventListener('scroll', layout);
-  window.addEventListener('resize', layout);
-  window.addEventListener('scroll', layout);
-  document.addEventListener("DOMContentLoaded",layout,{once:true});
-  layout();
+  // Android consumes the keyboard and system bars in MainActivity.
+  if (!window.__PASEO_ANDROID__) {
+    let pending = false;
+    const refresh = () => {
+      if (pending) return;
+      pending = true;
+      requestAnimationFrame(() => { pending = false; layout(); });
+    };
+    viewport?.addEventListener('resize', layout);
+    viewport?.addEventListener('scroll', refresh);
+    window.addEventListener('resize', layout);
+    window.addEventListener('scroll', refresh);
+    document.addEventListener("DOMContentLoaded",layout,{once:true});
+    layout();
+  }
 
   function linkFor(event) {
     const node = event.composedPath().find(n => n.matches?.('[data-rchref],[data-bclinkhref],a[href]')) || event.target.closest?.('[data-rchref],[data-bclinkhref],a[href]');

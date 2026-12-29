@@ -25,15 +25,45 @@ pub(crate) fn cache(
         if !items.iter().all(Bundle::valid) {
             return Err("Invalid plugin digest".into());
         }
-        let tx = db.transaction().map_err(|e| e.to_string())?;
-        tx.execute("DELETE FROM plugins WHERE host=?", [host])
+        let mut incoming = std::collections::HashSet::with_capacity(items.len());
+        if items.iter().any(|b| !incoming.insert(b.id.as_str())) {
+            return Err("Duplicate plugin ID".into());
+        }
+        let tx = db
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
             .map_err(|e| e.to_string())?;
-        for b in items {
-            tx.execute(
-                "INSERT INTO plugins VALUES(?,?,?,?)",
-                params![host, b.id, b.client_bundle_hash, b.client_bundle],
-            )
-            .map_err(|e| e.to_string())?;
+        // Keep large unchanged bundles in place. Compare the body as well so
+        // replacing a damaged entry repairs it even if its stored hash is intact.
+        {
+            let mut list = tx
+                .prepare("SELECT id FROM plugins WHERE host=?")
+                .map_err(|e| e.to_string())?;
+            let ids = list
+                .query_map([host], |r| r.get::<_, String>(0))
+                .map_err(|e| e.to_string())?
+                .collect::<rusqlite::Result<Vec<_>>>()
+                .map_err(|e| e.to_string())?;
+            for id in ids {
+                if !incoming.contains(id.as_str()) {
+                    tx.execute(
+                        "DELETE FROM plugins WHERE host=? AND id=?",
+                        params![host, id],
+                    )
+                    .map_err(|e| e.to_string())?;
+                }
+            }
+            let mut upsert = tx
+                .prepare(
+                    "INSERT INTO plugins(host,id,hash,body) VALUES(?,?,?,?)
+                 ON CONFLICT(host,id) DO UPDATE SET hash=excluded.hash, body=excluded.body
+                 WHERE plugins.hash IS NOT excluded.hash OR plugins.body IS NOT excluded.body",
+                )
+                .map_err(|e| e.to_string())?;
+            for b in &items {
+                upsert
+                    .execute(params![host, b.id, b.client_bundle_hash, b.client_bundle])
+                    .map_err(|e| e.to_string())?;
+            }
         }
         tx.commit().map_err(|e| e.to_string())?;
         return Ok(vec![]);

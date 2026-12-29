@@ -18,3 +18,16 @@ fn survives_upgrade_and_removal() {
     drop(db);
     std::fs::remove_file(path).unwrap();
 }
+
+#[test]
+fn unchanged_preferences_and_tombstones_do_not_rewrite_rows() {
+    let db = Connection::open_in_memory().unwrap();
+    for value in [Some("draft".to_string()), None] {
+        preference(&db, "key", value.clone(), true).unwrap();
+        let before = db.total_changes();
+        for _ in 0..100 {
+            preference(&db, "key", value.clone(), true).unwrap();
+        }
+        assert_eq!(db.total_changes(), before);
+    }
+}

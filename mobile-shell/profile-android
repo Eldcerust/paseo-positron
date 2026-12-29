@@ -1,0 +1,21 @@
+set -eu
+: "${ANDROID_SERIAL:?Set the isolated emulator serial}"
+# Run in an isolated emulator with a single WebView renderer.
+adb shell am start -W -n sh.paseo.rust/.MainActivity
+sleep 8
+app=$(adb shell pidof sh.paseo.rust)
+renderer=$(adb shell ps -A -o PID,NAME | awk '/com.android.webview:sandboxed/ {print $1}')
+test -n "$app"
+test "$(echo "$renderer" | wc -w)" -eq 1
+snapshot() {
+    adb shell "date +%s; getconf CLK_TCK; for i in $app $renderer; do
+      cat /proc/\$i/stat | cut -d' ' -f14-15
+      dumpsys meminfo --local -s \$i | grep 'TOTAL PSS:'
+    done; dumpsys gfxinfo sh.paseo.rust | grep -E 'Total frames rendered|Janky frames:'"
+}
+snapshot
+adb shell dumpsys gfxinfo sh.paseo.rust reset >/dev/null
+sleep "${1:-30}"
+snapshot
+test "$(adb shell pidof sh.paseo.rust)" = "$app"
+adb shell test -d /proc/"$renderer"

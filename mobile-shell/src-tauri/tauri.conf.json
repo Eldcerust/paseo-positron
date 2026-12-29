@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "paseo-rust-ios",
-  "version": "0.1.14",
+  "version": "0.1.15",
   "identifier": "sh.paseo.rust",
   "build": {
     "frontendDist": "../web",

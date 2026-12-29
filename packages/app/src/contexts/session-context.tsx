@@ -1,6 +1,5 @@
-import { iosBridge } from "../utils/ios-bridge";
+import { iosBridge, subscribeIosActivity } from "../utils/ios-bridge";
 import { trackRuns } from "../utils/ios-runs";
-import { subscribeIosActivity } from "../utils/ios-bridge";
 import { useRef, ReactNode, useCallback, useEffect } from "react";
 import { Buffer } from "buffer";
 import { AppState } from "react-native";
@@ -135,6 +134,8 @@ export function SessionProvider(props: SessionProviderProps) {
   return <SessionProviderWithClient {...props} />;
 }
 
+const activityCounts = new WeakMap<object, number>();
+
 function SessionProviderInternal({ children, serverId, client }: SessionProviderClientProps) {
   const { t } = useTranslation();
   const voiceRuntime = useVoiceRuntimeOptional();
@@ -145,10 +146,14 @@ function SessionProviderInternal({ children, serverId, client }: SessionProvider
     if (!iosBridge || !isConnected) return null;
     const session = state.sessions[serverId];
     if (!session?.hasHydratedAgents) return null;
+    // Streaming tokens can update the store without changing the agent map.
+    const cached = activityCounts.get(session.agents);
+    if (cached !== undefined) return cached;
     let count = 0;
     for (const agent of session.agents.values()) {
       if (agent.turn.phase !== "idle") count++;
     }
+    activityCounts.set(session.agents, count);
     return count;
   });
   useEffect(() => trackRuns(serverId, runs), [serverId, runs]);

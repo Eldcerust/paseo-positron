@@ -10,9 +10,12 @@ pub(crate) fn preference(
     // A NULL row remembers deletion. A stale WebView copy must never resurrect a removed host.
     if writing {
         db.execute(
-            "INSERT OR REPLACE INTO preferences (key,value) VALUES (?,?)",
+            "INSERT INTO preferences (key,value) VALUES (?,?)
+             ON CONFLICT(key) DO UPDATE SET value=excluded.value
+             WHERE preferences.value IS NOT excluded.value",
             params![key, value],
         )?;
+        return Ok(value);
     } else if value.is_some() {
         db.execute(
             "INSERT OR IGNORE INTO preferences (key,value) VALUES (?,?)",

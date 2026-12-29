@@ -1,6 +1,8 @@
 set -eu
 cd "$(dirname "$0")"
 (cd .. && npm run postinstall && npm run build:app-deps)
-node_modules/.bin/tauri android build --apk --target aarch64 x86_64 --ci
+node_modules/.bin/tauri android build --apk --split-per-abi --target aarch64 x86_64 --ci
 version=$(node -p 'require("./src-tauri/tauri.conf.json").version')
-bash sign-android src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk "paseo-rust-android-$version.apk"
+for abi in arm64 x86_64; do
+    bash sign-android "src-tauri/gen/android/app/build/outputs/apk/$abi/release/app-$abi-release-unsigned.apk" "paseo-rust-android-$abi-$version.apk"
+done
