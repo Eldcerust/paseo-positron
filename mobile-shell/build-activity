@@ -1,0 +1,12 @@
+set -eu
+cd ./ios-toolchain
+source ./env
+cd - >/dev/null
+ext=Payload/PaseoRust.app/PlugIns/PaseoRuns.appex
+mkdir -p "$ext"
+compile_run() {
+ swiftc "${flags[@]}" -parse-as-library -O -whole-module-optimization -emit-object -module-name PaseoRuns Run.swift "$@"
+}
+compile_run RunController.swift -o RunController.o
+compile_run -application-extension RunWidget.swift -o RunWidget.o
+/usr/bin/ld64.lld -arch arm64 -platform_version ios 18.0 26.5 -syslibroot "$SDK" -L"$SDK/usr/lib/swift" -rpath /usr/lib/swift -rpath @executable_path/../../Frameworks -o "$ext/PaseoRuns" RunWidget.o -lSystem -lobjc -framework ActivityKit -framework Foundation -framework SwiftUI -framework WidgetKit -application_extension -dead_strip

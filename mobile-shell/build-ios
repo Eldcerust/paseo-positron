@@ -1,0 +1,12 @@
+set -eu
+cd "$(dirname "$0")"
+(cd .. && npm run postinstall && npm run build:app-deps)
+bash build-web
+bash build-rust
+bash swift-build
+source ios-env
+clang -target arm64-apple-ios18.0 -isysroot "$SDKROOT" -c main.c -o main.o
+bash build-activity
+clang -target arm64-apple-ios18.0 -isysroot "$SDKROOT" -c ios-toolchain/version.c -o ios-toolchain/version.o
+bash link
+python package.py

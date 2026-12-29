@@ -1,0 +1,5 @@
+set -eu
+cd ../packages/app
+CI=1 EXPO_NO_TELEMETRY=1 NODE_OPTIONS=--max-old-space-size=11000 ../../node_modules/.bin/expo export --platform web --max-workers 4 --output-dir ../../mobile-shell/web
+cd ../../mobile-shell
+node prepare.mjs

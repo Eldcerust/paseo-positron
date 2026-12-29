@@ -1,0 +1,3 @@
+export PLAYWRIGHT_BROWSERS_PATH="$PWD/pw"
+cd ../packages/app
+../../node_modules/.bin/vitest run src/plugins/workspace-panels/panel.browser.test.tsx src/plugins/composer-pill-items/index.browser.test.tsx src/plugins/client-bundles/storage.browser.test.ts src/plugins/sidebar-view/index.browser.test.tsx src/hooks/use-revealed-text.browser.test.tsx

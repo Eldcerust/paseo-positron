@@ -1,0 +1,9 @@
+set -e
+cd ./ios-toolchain
+source ./env
+cd - >/dev/null
+for m in SwiftRs Tauri; do
+dir=swift-rs/src-swift
+if [ "$m" = Tauri ]; then dir=$(echo ~/.cargo/registry/src/*/tauri-2.13.1/mobile/ios-api/Sources/Tauri); fi
+swiftc "${flags[@]}" -I . -parse-as-library -whole-module-optimization -emit-module -emit-object -module-name "$m" -o "$m.o" $(find "$dir" -name '*.swift')
+done

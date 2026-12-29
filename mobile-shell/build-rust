@@ -1,0 +1,3 @@
+set -e
+source ios-env
+cargo build --features tauri/custom-protocol --lib --release --target aarch64-apple-ios --manifest-path src-tauri/Cargo.toml

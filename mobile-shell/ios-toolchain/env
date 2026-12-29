@@ -1,0 +1,6 @@
+export PATH="$PWD/swift/usr/bin:$PATH"
+export SDK="$PWD/sdk/iPhoneOS26.5.sdk"
+flags=(-target arm64-apple-ios18.0 -sdk "$SDK" -module-cache-path "$PWD/cache" -disable-batch-mode)
+export LD_LIBRARY_PATH="$PWD/lib:${LD_LIBRARY_PATH:-}"
+flags+=(-I "$PWD/swift/usr/lib/swift/shims" -Xcc -fmodule-map-file="$PWD/swift/usr/lib/swift/shims/module.modulemap")
+flags+=(-resource-dir "$PWD/resource")

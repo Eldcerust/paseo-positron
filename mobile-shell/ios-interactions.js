@@ -1,0 +1,93 @@
+(() => {
+  if (window.__paseoLinkHandler) return;
+  window.__paseoLinkHandler = '0.1.4';
+  const style = document.createElement('style');
+  style.textContent = `
+    :is(a[href^="http" i],[data-rchref],[data-bclinkhref]), :is(a[href^="http" i],[data-rchref],[data-bclinkhref]) * {
+      -webkit-touch-callout: none; -webkit-user-select: none !important; user-select: none !important;
+    }
+    [data-rchref]:hover::after { display: none !important; }
+    html[data-paseo-keyboard] body {
+      position: absolute; top: var(--paseo-top); height: var(--paseo-height);
+    }`;
+  const installStyle = () => (document.head || document.documentElement).append(style);
+  if (document.documentElement) installStyle();
+  else document.addEventListener('DOMContentLoaded', installStyle, {once:true});
+  const viewport = window.visualViewport;
+
+  function layout() {
+    const root = document.documentElement;
+    if (!root) return;
+    if (!viewport || viewport.scale !== 1 || innerHeight - viewport.height < 80) {
+      root.removeAttribute('data-paseo-keyboard');
+      return;
+    }
+    root.style.setProperty('--paseo-height', viewport.height + 'px');
+    root.style.setProperty('--paseo-top', viewport.pageTop + 'px');
+    root.setAttribute('data-paseo-keyboard','');
+  }
+  viewport?.addEventListener('resize', layout);
+  viewport?.addEventListener('scroll', layout);
+  window.addEventListener('resize', layout);
+  window.addEventListener('scroll', layout);
+  document.addEventListener("DOMContentLoaded",layout,{once:true});
+  layout();
+
+  function linkFor(event) {
+    const node = event.composedPath().find(n => n.matches?.('[data-rchref],[data-bclinkhref],a[href]')) || event.target.closest?.('[data-rchref],[data-bclinkhref],a[href]');
+    const url = node?.dataset.rchref || node?.dataset.bclinkhref || node?.getAttribute('href');
+    return /^https?:\/\//i.test(url || '') ? {node, url} : null;
+  }
+  function show(link) {
+    if (!window.__TAURI_INTERNALS__?.invoke) {
+      window.prompt("Copy link",link.url);
+      return;
+    }
+    window.getSelection()?.removeAllRanges();
+    window.__TAURI_INTERNALS__.invoke('copy_link_url',{url:link.url, menu:true})
+      .catch(() => window.prompt('Copy Link',link.url));
+  }
+  let start, recent, timer;
+  // Stop plugin pointer/hover handlers before they can start text selection or show a tooltip.
+  for (const name of ['pointerdown','pointerover','mouseover','mousedown']) {
+    window.addEventListener(name,e=>{
+      if (!linkFor(e)) return;
+      if (name==='mousedown' && e.cancelable) e.preventDefault();
+      e.stopImmediatePropagation();
+    },true);
+  }
+  window.addEventListener('touchstart', e => {
+    const link = linkFor(e);
+    recent = null;
+    start = link && e.touches.length === 1 ? {...link, finger:e.touches[0]} : null;
+    clearTimeout(timer);
+    if (start) {
+      if (e.cancelable) e.preventDefault();
+      e.stopImmediatePropagation();
+      window.getSelection()?.removeAllRanges();
+      timer=setTimeout(()=>{ if (start?.node.isConnected) {start.shown=true;show(start);} },450);
+    }
+  }, {capture:true, passive:false});
+  window.addEventListener('touchmove', e => {
+    if (start && (e.touches.length !== 1 || Math.hypot(e.touches[0].clientX-start.finger.clientX,e.touches[0].clientY-start.finger.clientY)>9)) start=null;
+  }, {capture:true,passive:true});
+  window.addEventListener('touchcancel',()=>{start=null},true);
+  window.addEventListener('touchend', e => {
+    const link = start;
+    start = null;
+    if (!link || !link.node.isConnected || !link.node.contains(e.target)) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    recent = {node:link.node,at:performance.now()};
+    if (!link.shown) show(link);
+  }, {capture:true,passive:false});
+  for (const type of ['contextmenu','selectstart','click','dragstart']) {
+    window.addEventListener(type,e=>{
+      const link=linkFor(e);
+      if (!link) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (type==='click' && !(recent?.node===link.node && performance.now()-recent.at<700)) show(link);
+    },true);
+  }
+})();

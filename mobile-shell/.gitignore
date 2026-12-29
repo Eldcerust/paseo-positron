@@ -1,0 +1,16 @@
+node_modules/
+target/
+web/
+Payload/
+*.ipa
+*.apk
+*.log
+*.o
+*.swiftmodule
+*.swiftdoc
+*.swiftsourceinfo
+*.abi.json
+swift-rs/
+ios-toolchain/*
+!ios-toolchain/version.c
+!ios-toolchain/env
