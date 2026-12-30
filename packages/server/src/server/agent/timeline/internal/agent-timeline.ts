@@ -510,6 +510,10 @@ export class AgentTimeline {
     );
   }
 
+  markTurnPromptsRejected(scope: TimelineScope, turnId: string): Promise<number> {
+    return this.run(scope, () => this.backendFor(scope).markTurnPromptsRejected(scope, turnId));
+  }
+
   /** Records a completed turn's metrics on its footer row. Null when the turn has none. */
   stampTurnMetrics(
     scope: TimelineScope,
@@ -517,6 +521,14 @@ export class AgentTimeline {
     options?: { turnId?: string },
   ): Promise<ProjectedTimelineRow | null> {
     return this.run(scope, () => this.backendFor(scope).stampTurnMetrics(scope, metrics, options));
+  }
+
+  /** Lists active `tool_call` rows whose status is still `"running"`. */
+  listRunningToolCalls(
+    scope: TimelineScope,
+    options?: { turnId?: string },
+  ): Promise<ProjectedTimelineRow[]> {
+    return this.run(scope, () => this.backendFor(scope).listRunningToolCalls(scope, options));
   }
 
   findSubmittedPrompt(

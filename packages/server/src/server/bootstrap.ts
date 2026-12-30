@@ -1,4 +1,5 @@
 import { createRealpathAwarePathMatcher } from "../utils/path.js";
+import { cleanupPendingWorktreeCreations } from "../utils/worktree.js";
 import { unarchiveWorkspaceAgents } from "./workspace-archive-service.js";
 import { createRestartRecovery, createResumeDispatch } from "./agent/restart-recovery/index.js";
 import { unarchiveAgentState } from "./agent/agent-prompt.js";
@@ -408,6 +409,7 @@ export type DaemonLifecycleIntent =
       requestId: string;
       reason: string;
       keepTerminals: boolean;
+      keepAgents: boolean;
     }
   | {
       type: "restart";
@@ -415,11 +417,13 @@ export type DaemonLifecycleIntent =
       requestId: string;
       reason: string;
       keepTerminals: boolean;
+      keepAgents: boolean;
     }
   | {
       type: "fatal";
       reason: string;
       keepTerminals: false;
+      keepAgents: false;
     };
 
 export interface PaseoDaemonConfig {
@@ -519,8 +523,11 @@ export interface PaseoDaemon {
   scriptRuntimeStore: WorkspaceScriptRuntimeStore;
   browserToolsBroker: BrowserToolsBroker;
   start(): Promise<void>;
-  /** Stops the daemon. Terminals keep running for the next daemon only with keepTerminals. */
-  stop(options?: { keepTerminals?: boolean }): Promise<void>;
+  /**
+   * Stops the daemon. Terminals keep running for the next daemon only with keepTerminals, and
+   * active hosted agents keep running for takeover only with keepAgents.
+   */
+  stop(options?: { keepTerminals?: boolean; keepAgents?: boolean }): Promise<void>;
   getListenTarget(): ListenTarget | null;
   getOwnerEndpoint(): string | undefined;
   getServerId(): string;
@@ -906,10 +913,11 @@ async function assemblePaseoDaemon({
           type: "fatal",
           reason: message,
           keepTerminals: false,
+          keepAgents: false,
         });
         return;
       }
-      void stop({ keepTerminals: false }).catch((stopError) => {
+      void stop({ keepTerminals: false, keepAgents: false }).catch((stopError) => {
         logger.error({ err: stopError }, "Failed to stop daemon after required plugin failure");
       });
     },
@@ -1582,6 +1590,7 @@ async function assemblePaseoDaemon({
       !record.workspaceId || !(await workspaceRegistry?.get(record.workspaceId))?.archivedAt,
   });
   agentManager.setPendingResumes(restartRecovery);
+  await agentManager.reconcileArchivedParentChildren();
   await restartRecovery.prepareStartup();
   logger.info({ elapsed: elapsed() }, "Agent storage initialized");
   await bootstrapWorkspaceRegistries({
@@ -1592,6 +1601,22 @@ async function assemblePaseoDaemon({
     workspaceRegistry,
     workspaceGitService,
     logger,
+  });
+  await cleanupPendingWorktreeCreations({
+    paseoHome: config.paseoHome,
+    isRegisteredWorktree: async (worktreePath) => {
+      if (!workspaceRegistry) return false;
+      const matches = createRealpathAwarePathMatcher(worktreePath);
+      const workspaces = await workspaceRegistry.listAll();
+      return workspaces.some(
+        (workspace) =>
+          matches(workspace.cwd) ||
+          Boolean(workspace.worktreeRoot && matches(workspace.worktreeRoot)),
+      );
+    },
+    logger,
+  }).catch((error) => {
+    logger.warn({ err: error }, "Failed to clean up pending worktree creations at startup");
   });
   await workspaceLabelService.initialize();
   logger.info({ elapsed: elapsed() }, "Workspace registries bootstrapped");
@@ -2005,9 +2030,11 @@ async function assemblePaseoDaemon({
     createDirectoryWorkspace: createScheduleLocalWorkspaceExternal,
     createPaseoWorktreeWorkspace: createSchedulePaseoWorktreeExternal,
     archiveWorkspace: archiveScheduleWorkspaceExternal,
+    isAgentSurviving: async (agentId) => {
+      await restartRecovery.waitForResume(agentId, new AbortController().signal);
+      return agentProcesses.wasTakenOver(agentId) || Boolean(agentManager.getAgent(agentId));
+    },
   });
-  // Only occurrences before recovery count as downtime. Later slots wait for plugin startup.
-  await scheduleService.recover();
 
   const changeRequestWatches = createChangeRequestWatches({
     router: createChangeRequestRouter({ forgeResolver }),
@@ -2767,12 +2794,12 @@ async function assemblePaseoDaemon({
               throw pluginStartResult.reason;
             }
             const pendingPluginStarts = pluginRuntime.pendingStarts;
-            // Scheduled runs open agents, so dispatch waits until plugins have started.
+            // Scheduled runs recover after takeover so kept agents are preserved, then start.
             const startSchedules = async () => {
+              await scheduleService.recover();
               await scheduleService.start();
               providerSnapshotManager.settlePluginProviders();
             };
-            if (!pendingPluginStarts) await startSchedules();
             connectAgentMessageLifecycle(wsServer.agentMessages, wsServer.agentQueue, (agentId) =>
               wsServer?.evictAgentNotificationState(agentId),
             );
@@ -2785,13 +2812,14 @@ async function assemblePaseoDaemon({
               void (async () => {
                 await pendingPluginStarts;
                 if (stopping) return;
+                restartRecovery.resumePending();
                 await startSchedules();
-                if (!stopping) restartRecovery.resumePending();
               })().catch((error) => {
                 logger.error({ err: error }, "Failed to start schedules after plugins");
               });
             } else {
               restartRecovery.resumePending();
+              await startSchedules();
             }
             // Restore PR watches before subscriptions evaluate whether targets have settled.
             await changeRequestWatches.start();
@@ -2893,12 +2921,13 @@ async function assemblePaseoDaemon({
     }
   };
 
-  const stop = async (options?: { keepTerminals?: boolean }) => {
+  const stop = async (options?: { keepTerminals?: boolean; keepAgents?: boolean }) => {
     stopping = true;
     try {
       // First, so nothing below starts another resume or releases messages waiting for one.
       restartRecovery.close();
       const keepTerminals = options?.keepTerminals === true;
+      const keepAgents = options?.keepAgents === true && process.platform !== "win32";
       let terminalShutdownError: unknown = null;
       agentMcpTokens.clear();
       // Stop tracking plugin provider registrations before anything tears plugins
@@ -2936,6 +2965,23 @@ async function assemblePaseoDaemon({
       );
       agentManager.prepareForShutdown();
       await restartRecovery.captureRunningAgents();
+      let preservedServerPids: Set<number> | undefined;
+      if (keepAgents) {
+        const preservedAgentIds = agentProcesses.handoverEligibleAgentIds();
+        if (preservedAgentIds.size > 0) {
+          preservedServerPids = agentProcesses.preservedServerPids(preservedAgentIds);
+          await agentManager.detachAgentsForHandover(preservedAgentIds);
+          await agentStorage.flush().catch(() => undefined);
+          await agentProcesses.detachForHandover(preservedAgentIds);
+          logger.info(
+            {
+              preservedAgents: preservedAgentIds.size,
+              preservedServers: preservedServerPids.size,
+            },
+            "Active agents left running for the next daemon",
+          );
+        }
+      }
       await closeAllAgents(logger, agentManager);
       await withTimeout({
         promise: pluginRuntime.drainEvents(),
@@ -2952,7 +2998,11 @@ async function assemblePaseoDaemon({
         logger.warn({ err: error }, "Agent shutdown tasks did not finish before provider shutdown");
       });
       await agentStorage.flush().catch(() => undefined);
-      await agentProviderRuntime.shutdown();
+      await agentProviderRuntime.shutdown(
+        preservedServerPids && preservedServerPids.size > 0
+          ? { keepServerPids: preservedServerPids }
+          : undefined,
+      );
       if (shutdownFlushTimedOut) {
         await withTimeout({
           promise: agentManager.flushForShutdown(),

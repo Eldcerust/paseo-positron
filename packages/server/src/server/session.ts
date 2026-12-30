@@ -309,6 +309,7 @@ import {
   DaemonSession,
   type DaemonPasswordChangeOutcome,
   type DaemonRuntimeConfig,
+  type DaemonSessionOptions,
 } from "./session/daemon/daemon-session.js";
 import type { DaemonWebSocketRuntimeDiagnosticSnapshot } from "./session/daemon/diagnostics.js";
 import type { HubRelationshipManagement } from "./hub/relationship-controller.js";
@@ -943,6 +944,7 @@ export interface SessionOptions {
     password: string | null;
     currentPassword?: string;
   }) => Promise<DaemonPasswordChangeOutcome>;
+  compactDatabase?: DaemonSessionOptions["compactDatabase"];
 }
 
 export type SessionLifecycleIntent =
@@ -952,6 +954,7 @@ export type SessionLifecycleIntent =
       requestId: string;
       reason: string;
       keepTerminals: boolean;
+      keepAgents: boolean;
     }
   | {
       type: "restart";
@@ -959,6 +962,7 @@ export type SessionLifecycleIntent =
       requestId: string;
       reason: string;
       keepTerminals: boolean;
+      keepAgents: boolean;
     };
 
 function parseClientCapabilities(
@@ -1768,6 +1772,7 @@ export class Session {
       getPermissions: () => this.getPermissions(),
       hubRelationships: options.hubRelationships,
       reloadConfig: () => daemonConfigStore.reload(),
+      compactDatabase: options.compactDatabase,
     });
     this.hubExecutionController = options.hubExecutionAgents
       ? new HubExecutionController({
@@ -4302,10 +4307,12 @@ export class Session {
       case "restart_server_request":
         return this.handleRestartServerRequest(msg.requestId, msg.reason, {
           keepTerminals: msg.killTerminals !== true,
+          keepAgents: msg.killAgents !== true,
         });
       case "shutdown_server_request":
         return this.handleShutdownServerRequest(msg.requestId, {
           keepTerminals: msg.keepTerminals === true,
+          keepAgents: msg.keepAgents === true,
         });
       case "client_heartbeat":
         this.handleClientHeartbeat(msg);
@@ -4573,6 +4580,8 @@ export class Session {
         return this.daemonSession.handleGetPairingOfferRequest(msg);
       case "daemon.config.reload.request":
         return this.daemonSession.handleConfigReloadRequest(msg);
+      case "daemon.database.compact.request":
+        return this.daemonSession.handleDatabaseCompactRequest(msg);
       case "daemon.auth.password.set.request":
         return this.daemonSession.handleSetPasswordRequest(msg);
       case "hub.management.daemon.connect.request":
@@ -4938,7 +4947,7 @@ export class Session {
   private async handleRestartServerRequest(
     requestId: string,
     reason: string | undefined,
-    options: { keepTerminals: boolean },
+    options: { keepTerminals: boolean; keepAgents: boolean },
   ): Promise<void> {
     const lifecycleReason = normalizeClientRestartRpcReason(reason);
     const payload: { status: string } & Record<string, unknown> = {
@@ -4951,7 +4960,11 @@ export class Session {
     payload.requestId = requestId;
 
     this.sessionLogger.warn(
-      { reason: lifecycleReason, keepTerminals: options.keepTerminals },
+      {
+        reason: lifecycleReason,
+        keepTerminals: options.keepTerminals,
+        keepAgents: options.keepAgents,
+      },
       "Restart requested via websocket",
     );
     this.emit({
@@ -4965,16 +4978,17 @@ export class Session {
       requestId,
       reason: lifecycleReason,
       keepTerminals: options.keepTerminals,
+      keepAgents: options.keepAgents,
     });
   }
 
   private async handleShutdownServerRequest(
     requestId: string,
-    options: { keepTerminals: boolean },
+    options: { keepTerminals: boolean; keepAgents: boolean },
   ): Promise<void> {
     const reason = CLIENT_SHUTDOWN_RPC_REASON;
     this.sessionLogger.warn(
-      { reason, keepTerminals: options.keepTerminals },
+      { reason, keepTerminals: options.keepTerminals, keepAgents: options.keepAgents },
       "Shutdown requested via websocket",
     );
     this.emit({
@@ -4992,6 +5006,7 @@ export class Session {
       requestId,
       reason,
       keepTerminals: options.keepTerminals,
+      keepAgents: options.keepAgents,
     });
   }
 
@@ -5018,30 +5033,41 @@ export class Session {
     beginAgentDeleteIfSupported(this.agentStorage, agentId);
 
     try {
+      let closeError: unknown;
       try {
         await closeAgentCommand({ agentManager: this.agentManager }, agentId, {
           caller: this.currentCaller(),
         });
       } catch (error) {
+        closeError = error;
         this.sessionLogger.warn(
           { err: error, agentId },
           `Failed to close agent ${agentId} during delete`,
         );
       }
 
+      // If the runtime is still loaded, closing failed and the provider may still be running.
+      // Abandon the delete so history and registry record stay intact and the caller gets an error.
+      if (this.agentManager.getAgent(agentId)) {
+        abandonAgentDeleteIfSupported(this.agentStorage, agentId);
+        throw closeError instanceof Error
+          ? closeError
+          : new Error(`Failed to close agent ${agentId} during delete`);
+      }
+
       // Drain queued persistence from the just-closed agent before removing its
       // durable snapshot, otherwise an in-flight background write can recreate it.
-      await this.agentManager.flush();
-
-      // History goes before the record: if it cannot be removed, the request fails and the record
-      // stays, so the user still sees the agent, can keep using it, and can delete it again.
       try {
+        await this.agentManager.flush();
+
+        // History goes before the record: if it cannot be removed, the request fails and the record
+        // stays, so the user still sees the agent, can keep using it, and can delete it again.
         await this.agentManager.deleteAgentState(agentId);
+        await this.agentStorage.remove(agentId);
       } catch (error) {
         abandonAgentDeleteIfSupported(this.agentStorage, agentId);
         throw error;
       }
-      await this.agentStorage.remove(agentId);
       // Directory removal is daemon-wide; agent_deleted below stays a source-scoped RPC reply.
       if (knownAgent) {
         const title =
@@ -6843,8 +6869,11 @@ export class Session {
   private async handleRefreshAgentRequest(
     msg: Extract<SessionInboundMessage, { type: "refresh_agent_request" }>,
   ): Promise<void> {
-    const { agentId, requestId } = msg;
-    this.sessionLogger.info({ agentId }, `Refreshing agent ${agentId} from persistence`);
+    const { agentId, requestId, onlyIfIdle } = msg;
+    this.sessionLogger.info(
+      { agentId, ...(onlyIfIdle ? { onlyIfIdle } : {}) },
+      `Refreshing agent ${agentId} from persistence`,
+    );
 
     try {
       await this.restoreOwningWorkspaceForLegacyAgentRefresh(agentId);
@@ -6860,15 +6889,16 @@ export class Session {
           }>
         >();
       pendingAgentRefreshes.set(this.agentManager, refreshes);
-      let refresh = refreshes.get(agentId);
+      const refreshKey = onlyIfIdle ? `${agentId}:onlyIfIdle` : agentId;
+      let refresh = refreshes.get(refreshKey);
       if (!refresh) {
-        const started = this.refreshAgentFromPersistence(agentId);
+        const started = this.refreshAgentFromPersistence(agentId, { onlyIfIdle });
         refresh = started;
-        refreshes.set(agentId, started);
+        refreshes.set(refreshKey, started);
         void started
           .catch(() => undefined)
           .finally(() => {
-            if (refreshes.get(agentId) === started) refreshes.delete(agentId);
+            if (refreshes.get(refreshKey) === started) refreshes.delete(refreshKey);
           });
       }
       const { reconciled } = await refresh;
@@ -6893,19 +6923,40 @@ export class Session {
         });
       }
     } catch (error) {
-      const message = getErrorMessage(error);
+      this.emitRefreshAgentError(msg, error);
+    }
+  }
+
+  private emitRefreshAgentError(
+    msg: Extract<SessionInboundMessage, { type: "refresh_agent_request" }>,
+    error: unknown,
+  ): void {
+    const { agentId, requestId, onlyIfIdle } = msg;
+    const message = getErrorMessage(error);
+    const isIdleRefusal = onlyIfIdle === true && error instanceof AgentTurnBusyError;
+    if (isIdleRefusal) {
+      this.sessionLogger.debug({ agentId }, `Skipped onlyIfIdle refresh for busy agent ${agentId}`);
+    } else {
       this.sessionLogger.error({ err: error, agentId }, `Failed to refresh agent ${agentId}`);
-      if (requestId) {
-        this.emit({
-          type: "rpc_error",
-          payload: {
-            requestId,
-            requestType: msg.type,
-            error: message,
-            code: error instanceof WorktreeRequestError ? error.code : "agent_refresh_failed",
-          },
-        });
+    }
+    if (requestId) {
+      let code = "agent_refresh_failed";
+      if (error instanceof AgentTurnBusyError) {
+        code = "agent_busy";
+      } else if (error instanceof WorktreeRequestError) {
+        code = error.code;
       }
+      this.emit({
+        type: "rpc_error",
+        payload: {
+          requestId,
+          requestType: msg.type,
+          error: message,
+          code,
+        },
+      });
+    }
+    if (!isIdleRefusal) {
       this.emit({
         type: "activity_log",
         payload: {
@@ -6918,10 +6969,16 @@ export class Session {
     }
   }
 
-  private async refreshAgentFromPersistence(agentId: string): Promise<{
+  private async refreshAgentFromPersistence(
+    agentId: string,
+    options?: { onlyIfIdle?: boolean },
+  ): Promise<{
     snapshot: ManagedAgent;
     reconciled: Awaited<ReturnType<AgentManager["reconcileProviderHistory"]>> | null;
   }> {
+    if (options?.onlyIfIdle && this.agentManager.hasInFlightRun(agentId)) {
+      throw new AgentTurnBusyError(`Cannot reload agent ${agentId} while a turn is running`);
+    }
     await unarchiveAgentState(this.agentStorage, this.agentManager, agentId);
     // Without stored history, loading the agent imports the provider's; with it, Reload agent
     // keeps the history and brings in what the provider added.
@@ -6929,9 +6986,12 @@ export class Session {
     let snapshot: ManagedAgent;
     const existing = this.agentManager.getAgent(agentId);
     if (existing) {
-      await this.interruptAgentIfRunning(agentId);
+      if (!options?.onlyIfIdle) {
+        await this.interruptAgentIfRunning(agentId);
+      }
       snapshot = await this.agentManager.reloadAgentSession(agentId, undefined, {
         rehydrateFromDisk: true,
+        ...(options?.onlyIfIdle ? { onlyIfIdle: true } : {}),
       });
     } else {
       const record = await this.agentStorage.get(agentId);
@@ -10329,7 +10389,10 @@ export class Session {
       }
 
       const archivedWorkspace = await this.workspaceRegistry.get(request.workspaceId);
-      const archivedAt = archivedWorkspace?.archivedAt ?? new Date().toISOString();
+      if (archivedWorkspace && !archivedWorkspace.archivedAt) {
+        throw new Error(`Failed to archive workspace ${request.workspaceId}`);
+      }
+      const archivedAt = archivedWorkspace?.archivedAt ?? outcome.result.archivedAt;
       this.emit({
         type: "archive_workspace_response",
         payload: {

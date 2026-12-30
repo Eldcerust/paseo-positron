@@ -1023,6 +1023,7 @@ export class VoiceAssistantWebSocketServer {
   private readonly daemonRuntimeConfig: DaemonRuntimeConfig | undefined;
   private readonly agentManager: AgentManager;
   private readonly agentStorage: AgentStorage;
+  private readonly database: DaemonDatabase;
   public readonly messageReceipts: MessageReceipts;
   readonly agentMessages: AgentMessageDelivery;
   /** Synced agent queues. Callers evict an agent's partition when it is archived or deleted. */
@@ -1214,6 +1215,7 @@ export class VoiceAssistantWebSocketServer {
     this.orchestrationSkills = orchestrationSkills;
     this.agentManager = agentManager;
     this.agentStorage = agentStorage;
+    this.database = wsConfig.database;
     this.agentMessages = createAgentMessageDelivery({
       store: resolveAgentMessageQueueStore(agentMessageQueueStore),
       paseoHome,
@@ -3305,6 +3307,10 @@ export class VoiceAssistantWebSocketServer {
       workspaceRuntimeStore: this.workspaceRuntimeStore,
       workspaceAutoName: this.workspaceAutoName,
       daemonConfigStore: this.daemonConfigStore,
+      compactDatabase:
+        typeof this.database.compact === "function"
+          ? (compactOptions) => this.database.compact!(compactOptions)
+          : undefined,
       pluginRuntime: this.pluginRuntime,
       orchestrationSkills: this.orchestrationSkills,
       mcpBaseUrl: this.mcpBaseUrl,
@@ -4471,6 +4477,8 @@ export class VoiceAssistantWebSocketServer {
         ...(this.advertiseDaemonStatusRpc ? { daemonStatusRpc: true } : {}),
         // COMPAT(daemonConfigReload): added in v0.4.0, remove gate after 2027-02-14.
         daemonConfigReload: true,
+        // COMPAT(databaseCompaction): added in v0.23.0-tp, remove gate after 2027-06-30.
+        ...(typeof this.database.compact === "function" ? { databaseCompaction: true } : {}),
         // COMPAT(tailscale): added in v0.16.0, remove after 2027-05-25 once daemon floor >= v0.16.0.
         ...(this.advertiseDaemonStatusRpc && this.daemonRuntimeConfig?.setTailscaleEnabled
           ? { tailscale: true }
@@ -4510,6 +4518,12 @@ export class VoiceAssistantWebSocketServer {
         // COMPAT(pluginSubscriptions): added in v0.15.0, remove gate after 2027-05-02.
         pluginSubscriptions: true,
         workspaceBoard: this.pluginRuntime?.catalog().some(({ id }) => id === "workspace-board"),
+        workspaceBoardPins: this.pluginRuntime
+          ?.catalog()
+          .some(({ id }) => id === "workspace-board"),
+        workspaceBoardThreads: this.pluginRuntime
+          ?.catalog()
+          .some(({ id }) => id === "workspace-board"),
         // COMPAT(pluginNotifications): added in v0.18.0, remove gate after 2027-06-01.
         pluginNotifications: true,
         // COMPAT(tunnelProviders): added in v0.18.0, remove gate after 2027-06-01.
@@ -4537,6 +4551,8 @@ export class VoiceAssistantWebSocketServer {
         "terminal-size-ownership": true,
         // COMPAT(terminalPaletteOwnership): added in v0.18.0, remove gate after 2027-06-01.
         "terminal-palette-ownership": true,
+        // COMPAT(terminalStreamResume): added in v0.23.0-tp, supports byte-offset stream resume.
+        terminalStreamResume: true,
         // COMPAT(terminalGraphemeWidths): added in v0.15.0, remove gate after 2027-05-01.
         "terminal-grapheme-widths": true,
         workspaceTerminals: true,
@@ -4592,6 +4608,9 @@ export class VoiceAssistantWebSocketServer {
         daemonSelfUpdate: this.daemonRuntimeConfig?.desktopManaged !== true,
         // COMPAT(terminalsSurviveRestart): added in v0.12.0, remove gate after 2027-04-21.
         terminalsSurviveRestart: true,
+        agentsSurviveRestart: process.platform !== "win32",
+        // COMPAT(reloadAgentOnlyIfIdle): added in v0.23.0-tp, remove gate after 2027-06-30.
+        reloadAgentOnlyIfIdle: true,
         // COMPAT(agentForkContext): added in v0.1.102, remove gate after 2026-12-28.
         agentForkContext: true,
         // COMPAT(agentForkContextCursor): added in v0.1.108, remove gate after 2027-01-14.
@@ -4681,6 +4700,8 @@ export class VoiceAssistantWebSocketServer {
         networkTunnel: true,
         // COMPAT(routedNetworkTunnel): added in v0.18.3, remove gate after 2027-06-01.
         routedNetworkTunnel: true,
+        // COMPAT(reverseNetworkTunnel): added in v0.23.0, remove gate after 2027-06-30.
+        reverseNetworkTunnel: true,
         // COMPAT(providerShownModels): added in v0.18.1, remove gate after 2027-05-28.
         providerShownModels: true,
         // COMPAT(uploadedImageAttachments): added in v0.18.2, remove gate after 2027-06-01.

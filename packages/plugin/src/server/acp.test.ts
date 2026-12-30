@@ -10,12 +10,14 @@ import {
   type Agent,
   type SessionUpdate,
 } from "@agentclientprotocol/sdk";
-import type {
-  ProviderCapability,
-  ProviderConnection,
-  ProviderEvent,
-  ProviderInput,
-  ProviderPermissionResponse,
+import {
+  PROCESS_MARK_METHOD,
+  type ProviderCapability,
+  type ProviderConnection,
+  type ProviderEvent,
+  type ProviderInput,
+  type ProviderPermissionResponse,
+  type ProviderProcessMessage,
 } from "./provider.js";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { JsonValue } from "@getpaseo/protocol/agent-types";
@@ -12605,5 +12607,357 @@ describe("deferTurnOnRunningTools with steerPendingPrompt", () => {
     t.respond(0, "max_tokens");
     await t.expectEnd("failed");
     expect(t.ends()).toMatchObject([{ error: { message: "executor error" } }]);
+  });
+});
+
+describe("runAcpProvider RPC timeouts and child exit liveness", () => {
+  it("times out hung session/load and hung session.configure without deadlocking", async () => {
+    const executable = await fakeAcp(`
+const readline = require("node:readline");
+const lines = readline.createInterface({ input: process.stdin });
+const send = (message) => process.stdout.write(JSON.stringify(message) + "\\n");
+lines.on("line", (line) => {
+  const message = JSON.parse(line);
+  if (message.method === "initialize") {
+    send({
+      jsonrpc: "2.0",
+      id: message.id,
+      result: {
+        protocolVersion: message.params.protocolVersion,
+        agentCapabilities: { loadSession: true },
+      },
+    });
+  } else if (message.method === "session/new") {
+    send({
+      jsonrpc: "2.0",
+      id: message.id,
+      result: {
+        sessionId: "native-1",
+        configOptions: [
+          {
+            id: "model",
+            name: "Model",
+            category: "model",
+            type: "select",
+            currentValue: "m1",
+            options: [
+              { value: "m1", name: "M1" },
+              { value: "m2", name: "M2" },
+            ],
+          },
+        ],
+      },
+    });
+  }
+  // Intentionally leave session/load and session/set_config_option unanswered.
+});
+`);
+
+    const registration = runAcpProvider({
+      id: "test-acp-timeout",
+      label: "Test ACP Timeout",
+      command: [process.execPath, executable],
+      acpOptions: {
+        sessionLoadTimeoutMs: 120,
+        controlRequestTimeoutMs: 120,
+      },
+    });
+    const connection = await registration.connect({
+      versions: [1],
+      capabilities: ["session.persistence", "session.configure"],
+    });
+    const events: ProviderEvent[] = [];
+    connection.onEvent((event) => events.push(event));
+
+    try {
+      // 1. Hung session/load fails with a bounded timeout.
+      await connection.send({
+        ...openInput(),
+        requestId: "open-hang-load",
+        sessionId: "s-load",
+        persistence: { version: 1, data: { sessionId: "native-1" } },
+      });
+      const loadFailed = await waitForEvent(
+        events,
+        (event): event is Extract<ProviderEvent, { type: "request.failed" }> =>
+          event.type === "request.failed" && event.requestId === "open-hang-load",
+      );
+      expect(loadFailed.error.message).toMatch(/session\/load timed out/i);
+
+      // 2. Open a fresh session, then hang session.configure (model switch).
+      await connection.send({
+        ...openInput(),
+        requestId: "open-ok",
+        sessionId: "s-ok",
+      });
+      await waitForEvent(
+        events,
+        (event) => event.type === "session.ready" && event.requestId === "open-ok",
+      );
+
+      await connection.send({
+        type: "session.configure",
+        requestId: "cfg-hang",
+        sessionId: "s-ok",
+        changes: { model: "m2" },
+      });
+      const cfgFailed = await waitForEvent(
+        events,
+        (event): event is Extract<ProviderEvent, { type: "request.failed" }> =>
+          event.type === "request.failed" && event.requestId === "cfg-hang",
+      );
+      expect(cfgFailed.error.message).toMatch(/timed out/i);
+    } finally {
+      await connection.close();
+    }
+  });
+
+  it("fails an active turn even if a grandchild keeps stdout open after the ACP child exits", async () => {
+    const executable = await fakeAcp(`
+const { spawn } = require("node:child_process");
+const readline = require("node:readline");
+const lines = readline.createInterface({ input: process.stdin });
+const send = (message) => process.stdout.write(JSON.stringify(message) + "\\n");
+lines.on("line", (line) => {
+  const message = JSON.parse(line);
+  if (message.method === "initialize") {
+    send({ jsonrpc: "2.0", id: message.id, result: { protocolVersion: message.params.protocolVersion } });
+  } else if (message.method === "session/new") {
+    send({ jsonrpc: "2.0", id: message.id, result: { sessionId: "native-grandchild" } });
+  } else if (message.method === "session/prompt") {
+    // Spawn a detached sleeper inheriting stdout, then exit immediately without replying.
+    const sleeper = spawn(process.execPath, ["-e", "setTimeout(() => {}, 15000)"], {
+      stdio: ["ignore", 1, "ignore"],
+      detached: true,
+    });
+    sleeper.unref();
+    process.exit(1);
+  }
+});
+`);
+
+    const registration = runAcpProvider({
+      id: "test-acp-grandchild",
+      label: "Test ACP Grandchild",
+      command: [process.execPath, executable],
+    });
+    const connection = await registration.connect({
+      versions: [1],
+      capabilities: ["session.persistence", "prompt.message"],
+    });
+    const events: ProviderEvent[] = [];
+    connection.onEvent((event) => events.push(event));
+
+    try {
+      await connection.send({ ...openInput(), requestId: "open-gc", sessionId: "s-gc" });
+      await waitForEvent(
+        events,
+        (event) => event.type === "session.ready" && event.requestId === "open-gc",
+      );
+      await connection.send({
+        type: "session.prompt",
+        sessionId: "s-gc",
+        prompt: {
+          clientMessageId: "m-gc",
+          delivery: "auto",
+          input: { type: "message", content: [{ type: "text", text: "crash with grandchild" }] },
+        },
+      });
+      const failed = await waitForEvent(
+        events,
+        (event) =>
+          event.type === "session.runtime_failed" ||
+          (event.type === "turn.ended" && event.state === "failed"),
+      );
+      expect(failed).toBeDefined();
+    } finally {
+      await connection.close();
+    }
+  });
+
+  it("answers process marks during ordered session/load so applyInitialConfig never deadlocks", async () => {
+    const configOptions = (model: string) => [
+      {
+        id: "model",
+        name: "Model",
+        category: "model",
+        type: "select",
+        currentValue: model,
+        options: [
+          { value: "m1", name: "M1" },
+          { value: "m2", name: "M2" },
+        ],
+      },
+    ];
+    let currentModel = "m1";
+    let pendingMark: (() => void) | null = null;
+    const outboundQueue: ProviderProcessMessage[] = [];
+    let controller!: ReadableStreamDefaultController<ProviderProcessMessage>;
+    let resolveExited!: (reason: string) => void;
+    const exited = new Promise<string>((resolve) => {
+      resolveExited = resolve;
+    });
+
+    const flush = () => {
+      if (pendingMark) return;
+      while (outboundQueue.length > 0) {
+        controller.enqueue(outboundQueue.shift()!);
+      }
+    };
+
+    const sendWithBlockingMark = (messages: ProviderProcessMessage[]) => {
+      outboundQueue.push(...messages);
+      if (pendingMark) return;
+      flush();
+      const markId = 1;
+      controller.enqueue({
+        jsonrpc: "2.0",
+        method: PROCESS_MARK_METHOD,
+        params: { id: markId, replayEnded: false },
+      });
+      pendingMark = () => {
+        pendingMark = null;
+        flush();
+      };
+    };
+
+    const probeExecutable = await fakeAcp(`
+const readline = require("node:readline");
+const lines = readline.createInterface({ input: process.stdin });
+const send = (message) => process.stdout.write(JSON.stringify(message) + "\\n");
+lines.on("line", (line) => {
+  const message = JSON.parse(line);
+  if (message.method === "initialize") {
+    send({
+      jsonrpc: "2.0",
+      id: message.id,
+      result: {
+        protocolVersion: message.params.protocolVersion,
+        agentCapabilities: { loadSession: true },
+        agentInfo: { name: "Test ACP Server", version: "2.0.0" },
+      },
+    });
+  }
+});
+`);
+    const registration = runAcpProvider({
+      id: "test-acp-ordered-load-mark",
+      label: "Test ACP Ordered Load Mark",
+      command: [process.execPath, probeExecutable],
+      acpOptions: {
+        waitForInitialCommands: true,
+        loadReplayEndsAtResponse: () => true,
+        controlRequestTimeoutMs: 2_000,
+      },
+    });
+    const connection = await registration.connect({
+      versions: [1],
+      capabilities: ["session.persistence", "session.configure", "session.host_process"],
+      openProcess: () => ({
+        readable: new ReadableStream<ProviderProcessMessage>({
+          start(ctrl) {
+            controller = ctrl;
+          },
+        }),
+        writable: new WritableStream<ProviderProcessMessage>({
+          write(message) {
+            if (message.method === PROCESS_MARK_METHOD) {
+              pendingMark?.();
+              return;
+            }
+            if (message.method === "initialize") {
+              controller.enqueue({
+                jsonrpc: "2.0",
+                id: message.id,
+                result: {
+                  protocolVersion: 1,
+                  agentCapabilities: { loadSession: true },
+                  agentInfo: { name: "Test ACP Server", version: "2.0.0" },
+                },
+              });
+              return;
+            }
+            if (message.method === "session/load") {
+              // Simulate a host that sends PROCESS_MARK_METHOD right after session/load + post-load
+              // updates and pauses subsequent deliveries until the plugin echoes the mark.
+              sendWithBlockingMark([
+                {
+                  jsonrpc: "2.0",
+                  method: "session/update",
+                  params: {
+                    sessionId: "native-ordered",
+                    update: {
+                      sessionUpdate: "agent_message_chunk",
+                      content: { type: "text", text: "replayed" },
+                    },
+                  },
+                },
+                {
+                  jsonrpc: "2.0",
+                  id: message.id,
+                  result: {
+                    sessionId: "native-ordered",
+                    configOptions: configOptions(currentModel),
+                  },
+                },
+                {
+                  jsonrpc: "2.0",
+                  method: "session/update",
+                  params: {
+                    sessionId: "native-ordered",
+                    update: {
+                      sessionUpdate: "available_commands_update",
+                      availableCommands: [{ name: "goal", description: "Goal" }],
+                    },
+                  },
+                },
+              ]);
+              return;
+            }
+            if (message.method === "session/set_config_option") {
+              const params = message.params as { value?: string } | undefined;
+              if (typeof params?.value === "string") currentModel = params.value;
+              outboundQueue.push({
+                jsonrpc: "2.0",
+                id: message.id,
+                result: { configOptions: configOptions(currentModel) },
+              });
+              flush();
+            }
+          },
+          close() {
+            resolveExited("closed");
+          },
+        }),
+        exited,
+      }),
+    });
+    const events: ProviderEvent[] = [];
+    connection.onEvent((event) => events.push(event));
+
+    try {
+      await connection.send({
+        ...openInput(),
+        requestId: "open-ordered-mark",
+        sessionId: "s-ordered-mark",
+        process: "new",
+        persistence: { version: 1, data: { sessionId: "native-ordered" } },
+        config: {
+          ...openInput().config,
+          model: "m2",
+        },
+      });
+      await waitForEvent(
+        events,
+        (event) => event.type === "session.ready" && event.requestId === "open-ordered-mark",
+      );
+      expect(currentModel).toBe("m2");
+      const openedIndex = events.findIndex((event) => event.type === "session.opened");
+      const commandsIndex = events.findIndex((event) => event.type === "session.commands");
+      expect(openedIndex).toBeGreaterThanOrEqual(0);
+      expect(commandsIndex).toBeGreaterThan(openedIndex);
+    } finally {
+      await connection.close();
+    }
   });
 });

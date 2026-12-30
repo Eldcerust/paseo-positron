@@ -2030,6 +2030,14 @@ export const DaemonConfigReloadRequestSchema = z.object({
   requestId: z.string(),
 });
 
+export const DaemonDatabaseCompactModeSchema = z.enum(["checkpoint", "vacuum"]);
+
+export const DaemonDatabaseCompactRequestSchema = z.object({
+  type: z.literal("daemon.database.compact.request"),
+  requestId: z.string(),
+  mode: DaemonDatabaseCompactModeSchema.optional(),
+});
+
 export const DaemonAuthPasswordSetRequestSchema = z.object({
   type: z.literal("daemon.auth.password.set.request"),
   requestId: z.string(),
@@ -2555,6 +2563,9 @@ export const RefreshAgentRequestMessageSchema = z.object({
   type: z.literal("refresh_agent_request"),
   agentId: z.string(),
   requestId: z.string(),
+  // Refuse instead of canceling a turn that is already running (checked atomically
+  // in the agent's lifecycle lane). Gate on `features.reloadAgentOnlyIfIdle`.
+  onlyIfIdle: z.boolean().optional(),
 });
 
 export const CancelAgentRequestMessageSchema = z.object({
@@ -2570,6 +2581,9 @@ export const RestartServerRequestMessageSchema = z.object({
   // Restart keeps terminals unless this is true. Daemons that predate
   // `features.terminalsSurviveRestart` ignore it and close terminals anyway.
   killTerminals: z.boolean().optional(),
+  // Restart keeps active agent processes unless this is true. Daemons that predate
+  // `features.agentsSurviveRestart` ignore it and close agents anyway.
+  killAgents: z.boolean().optional(),
 });
 
 export const ShutdownServerRequestMessageSchema = z.object({
@@ -2578,6 +2592,9 @@ export const ShutdownServerRequestMessageSchema = z.object({
   // Shutdown closes terminals unless this is true. Gate on
   // `features.terminalsSurviveRestart`: older daemons drop the field.
   keepTerminals: z.boolean().optional(),
+  // Shutdown ends active agent processes unless this is true. Gate on
+  // `features.agentsSurviveRestart`: older daemons drop the field.
+  keepAgents: z.boolean().optional(),
 });
 
 export const DaemonUpdateRequestMessageSchema = z.object({
@@ -4205,6 +4222,13 @@ export const SubscribeTerminalRequestSchema = z.object({
         .optional(),
     })
     .optional(),
+  // COMPAT(terminalStreamResume): added in v0.23.0-tp; older daemons ignore this field.
+  resume: z
+    .object({
+      streamEpoch: z.string().min(1),
+      offset: z.number().int().nonnegative(),
+    })
+    .optional(),
 });
 
 export const UnsubscribeTerminalRequestSchema = z.object({
@@ -4577,6 +4601,7 @@ export const SessionInboundMessageSchema = z.discriminatedUnion("type", [
   LanPairingSubmitPinRequestSchema,
   LanPairingCancelRequestSchema,
   DaemonConfigReloadRequestSchema,
+  DaemonDatabaseCompactRequestSchema,
   DaemonAuthPasswordSetRequestSchema,
   HubManagementDaemonConnectRequestSchema,
   HubManagementDaemonGetStatusRequestSchema,
@@ -5048,6 +5073,8 @@ export const ServerInfoStatusPayloadSchema = z
         connectedClients: z.boolean().optional(),
         // COMPAT(daemonConfigReload): added in v0.4.0, remove gate after 2027-02-14.
         daemonConfigReload: z.boolean().optional(),
+        // COMPAT(databaseCompaction): added in v0.23.0-tp, remove gate after 2027-06-30.
+        databaseCompaction: z.boolean().optional(),
         // COMPAT(daemonPasswordManagement): added in v0.19.x, remove gate after 2027-06-15.
         daemonPasswordManagement: z.boolean().optional(),
         // COMPAT(speechSettings): added in v0.12.0, remove gate after 2027-04-18.
@@ -5090,6 +5117,8 @@ export const ServerInfoStatusPayloadSchema = z
         // COMPAT(pluginSubscriptions): added in v0.15.0, remove gate after 2027-05-02.
         pluginSubscriptions: z.boolean().optional(),
         workspaceBoard: z.boolean().optional(),
+        workspaceBoardPins: z.boolean().optional(),
+        workspaceBoardThreads: z.boolean().optional(),
         // COMPAT(pluginNotifications): added in v0.18.0, remove gate after 2027-06-01.
         pluginNotifications: z.boolean().optional(),
         // COMPAT(tunnelProviders): added in v0.18.0, remove gate after 2027-06-01.
@@ -5121,6 +5150,8 @@ export const ServerInfoStatusPayloadSchema = z
         "terminal-size-ownership": z.boolean().optional(),
         // COMPAT(terminalPaletteOwnership): added in v0.18.0, remove gate after 2027-06-01.
         "terminal-palette-ownership": z.boolean().optional(),
+        // COMPAT(terminalStreamResume): added in v0.23.0-tp, supports byte-offset stream resume.
+        terminalStreamResume: z.boolean().optional(),
         // COMPAT(discoveryQuery): added in v0.20.x, remove gate after 2027-06-06.
         discoveryQuery: z.boolean().optional(),
         // COMPAT(terminalGraphemeWidths): added in v0.15.0, remove gate after 2027-05-01.
@@ -5173,6 +5204,9 @@ export const ServerInfoStatusPayloadSchema = z
         daemonSelfUpdate: z.boolean().optional(),
         // COMPAT(terminalsSurviveRestart): added in v0.12.0, remove gate after 2027-04-21.
         terminalsSurviveRestart: z.boolean().optional(),
+        agentsSurviveRestart: z.boolean().optional(),
+        // COMPAT(reloadAgentOnlyIfIdle): added in v0.23.0-tp, remove gate after 2027-06-30.
+        reloadAgentOnlyIfIdle: z.boolean().optional(),
         // COMPAT(agentForkContext): added in v0.1.102, remove gate after 2026-12-28.
         agentForkContext: z.boolean().optional(),
         // COMPAT(agentForkContextCursor): added in v0.1.108, remove gate after 2027-01-14.
@@ -5310,6 +5344,9 @@ export const ServerInfoStatusPayloadSchema = z
         // COMPAT(routedNetworkTunnel): added in v0.18.3, remove gate after 2027-06-01.
         // Daemons without it reject `tunnel_hello` on routed host channels.
         routedNetworkTunnel: z.boolean().optional(),
+        // COMPAT(reverseNetworkTunnel): added in v0.23.0, remove gate after 2027-06-30.
+        // Daemons without it close the tunnel on `reverse_listen` frames.
+        reverseNetworkTunnel: z.boolean().optional(),
         // COMPAT(providerShownModels): added in v0.18.1, remove gate after 2027-05-28.
         providerShownModels: z.boolean().optional(),
         // COMPAT(uploadedImageAttachments): added in v0.18.2, remove gate after 2027-06-01.
@@ -7079,6 +7116,25 @@ export const DaemonConfigReloadResponseSchema = z.object({
       appliedPaths: z.array(z.string()),
       restartRequiredPaths: z.array(z.string()),
       overrideControlledPaths: z.array(z.string()),
+    })
+    .passthrough(),
+});
+
+export const DaemonDatabaseCompactResponseSchema = z.object({
+  type: z.literal("daemon.database.compact.response"),
+  payload: z
+    .object({
+      requestId: z.string(),
+      mode: DaemonDatabaseCompactModeSchema,
+      walTruncated: z.boolean(),
+      walBusy: z.boolean(),
+      beforeBytes: z.number().int().nonnegative(),
+      afterBytes: z.number().int().nonnegative(),
+      walBeforeBytes: z.number().int().nonnegative(),
+      walAfterBytes: z.number().int().nonnegative(),
+      freeBeforeBytes: z.number().int().nonnegative(),
+      freeAfterBytes: z.number().int().nonnegative(),
+      durationMs: z.number().int().nonnegative(),
     })
     .passthrough(),
 });
@@ -8956,6 +9012,9 @@ export const SubscribeTerminalResponseSchema = z.object({
       subscriptionId: z.string().optional(),
       error: z.null(),
       requestId: z.string(),
+      resumed: z.boolean().optional(),
+      streamEpoch: z.string().optional(),
+      streamOffset: z.number().int().nonnegative().optional(),
     }),
     z.object({
       terminalId: z.string(),
@@ -9604,6 +9663,7 @@ export const SessionOutboundMessageSchema = z.discriminatedUnion("type", [
   LanPairingSubmitPinResponseSchema,
   LanPairingCancelResponseSchema,
   DaemonConfigReloadResponseSchema,
+  DaemonDatabaseCompactResponseSchema,
   DaemonAuthPasswordSetResponseSchema,
   HubManagementDaemonConnectResponseSchema,
   HubManagementDaemonGetStatusResponseSchema,
@@ -9917,6 +9977,9 @@ export type LanPairingSubmitPinResponse = z.infer<typeof LanPairingSubmitPinResp
 export type LanPairingCancelRequest = z.infer<typeof LanPairingCancelRequestSchema>;
 export type LanPairingCancelResponse = z.infer<typeof LanPairingCancelResponseSchema>;
 export type DaemonConfigReloadResponse = z.infer<typeof DaemonConfigReloadResponseSchema>;
+export type DaemonDatabaseCompactMode = z.infer<typeof DaemonDatabaseCompactModeSchema>;
+export type DaemonDatabaseCompactRequest = z.infer<typeof DaemonDatabaseCompactRequestSchema>;
+export type DaemonDatabaseCompactResponse = z.infer<typeof DaemonDatabaseCompactResponseSchema>;
 export type DaemonAuthPasswordSetRequest = z.infer<typeof DaemonAuthPasswordSetRequestSchema>;
 export type DaemonAuthPasswordSetResponse = z.infer<typeof DaemonAuthPasswordSetResponseSchema>;
 export type DiagnosticsResponse = z.infer<typeof DiagnosticsResponseSchema>;

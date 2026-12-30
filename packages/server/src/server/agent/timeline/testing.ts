@@ -224,6 +224,9 @@ export class DeferredTimelineBackend implements AgentTimelineBackend {
       this.inner.attachProviderMessageId(scope, clientMessageId, providerMessageId, options),
     );
   }
+  markTurnPromptsRejected(scope: TimelineScope, turnId: string): Promise<number> {
+    return this.defer(() => this.inner.markTurnPromptsRejected(scope, turnId));
+  }
   stampTurnMetrics(
     scope: TimelineScope,
     metrics: AgentMetric[],
@@ -236,6 +239,12 @@ export class DeferredTimelineBackend implements AgentTimelineBackend {
       }
       return this.inner.stampTurnMetrics(scope, metrics, options);
     });
+  }
+  listRunningToolCalls(
+    scope: TimelineScope,
+    options?: { turnId?: string },
+  ): Promise<ProjectedTimelineRow[]> {
+    return this.defer(() => this.inner.listRunningToolCalls(scope, options));
   }
   findSubmittedPrompt(
     scope: TimelineScope,

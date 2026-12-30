@@ -176,7 +176,10 @@ export class MemoryTimelineBackend implements AgentTimelineBackend {
   }
 
   promptRows(scope: TimelineScope, window?: TimelinePromptWindow): PromptTimelineRow[] {
-    return this.requireState(scope).projection.getPromptRows(window).filter(isPromptRow).map(cloneRow);
+    return this.requireState(scope)
+      .projection.getPromptRows(window)
+      .filter(isPromptRow)
+      .map(cloneRow);
   }
 
   findPromptSeq(scope: TimelineScope, messageId: string): number | undefined {
@@ -284,6 +287,10 @@ export class MemoryTimelineBackend implements AgentTimelineBackend {
     );
   }
 
+  markTurnPromptsRejected(scope: TimelineScope, turnId: string): number {
+    return this.requireState(scope).projection.markTurnPromptsRejected(turnId);
+  }
+
   stampTurnMetrics(
     scope: TimelineScope,
     metrics: AgentMetric[],
@@ -291,6 +298,23 @@ export class MemoryTimelineBackend implements AgentTimelineBackend {
   ): ProjectedTimelineRow | null {
     const row = this.requireState(scope).projection.stampTurnMetrics(metrics, options?.turnId);
     return row ? { ...row } : null;
+  }
+
+  listRunningToolCalls(
+    scope: TimelineScope,
+    options?: { turnId?: string },
+  ): ProjectedTimelineRow[] {
+    const state = this.states.get(scopeKey(scope));
+    if (!state) return [];
+    return state.projection
+      .getRows()
+      .filter(
+        (row) =>
+          row.item.type === "tool_call" &&
+          row.item.status === "running" &&
+          (options?.turnId === undefined || row.turnId === options.turnId),
+      )
+      .map(cloneRow);
   }
 
   findSubmittedPrompt(scope: TimelineScope, clientMessageId: string): AgentTimelineRow | null {
