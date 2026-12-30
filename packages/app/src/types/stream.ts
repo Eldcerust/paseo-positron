@@ -1732,11 +1732,9 @@ const DELIVERED_PROMPT_CALL_PREFIXES = [
 function isAssistantStreamInterruptionItem(item: StreamItem | undefined): boolean {
   if (!item) return false;
   if (item.kind === "notification" || item.kind === "plugin") return true;
-  return (
-    item.kind === "tool_call" &&
-    item.payload.source === "agent" &&
-    DELIVERED_PROMPT_CALL_PREFIXES.some((prefix) => item.payload.data.callId.startsWith(prefix))
-  );
+  if (item.kind !== "tool_call" || item.payload.source !== "agent") return false;
+  const { callId } = item.payload.data;
+  return DELIVERED_PROMPT_CALL_PREFIXES.some((prefix) => callId.startsWith(prefix));
 }
 
 function findContinuedAssistantIndex(

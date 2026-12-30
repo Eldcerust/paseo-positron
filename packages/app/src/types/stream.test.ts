@@ -3481,11 +3481,10 @@ describe("reconcileReplacementHeadAgainstTail & replaceWithCanonicalStream equiv
       return nextTail;
     }
     if (retained.kind === "compaction" && retained.status === "completed") {
-      const index = reconciledTail.findLastIndex(
-        (item) => item.kind === "compaction" && item.status === "loading",
-      );
+      // A completed marker blocks later completions from closing an older, abandoned start.
+      const index = reconciledTail.findLastIndex((item) => item.kind === "compaction");
       const existing = reconciledTail[index];
-      if (index < 0 || !existing || existing.kind !== "compaction") return null;
+      if (existing?.kind !== "compaction" || existing.status !== "loading") return null;
       const nextTail = [...reconciledTail];
       nextTail[index] = {
         ...existing,
@@ -3667,6 +3666,13 @@ describe("reconcileReplacementHeadAgainstTail & replaceWithCanonicalStream equiv
     const expected = baselineReconcileReplacementHeadAgainstTail(tail, retainedHead);
     const actual = reconcileReplacementHeadAgainstTail(tail, retainedHead);
 
+    expect(actual.tail.filter((item) => item.kind === "compaction")).toMatchObject([
+      { id: "cmp-1", status: "loading" },
+      { id: "cmp-2", status: "completed", trigger: "auto" },
+    ]);
+    expect(actual.head.filter((item) => item.kind === "compaction").map((item) => item.id)).toEqual(
+      ["cmp-done-2", "cmp-done-3"],
+    );
     expect(actual).toEqual(expected);
     expect(tail).toEqual(tailSnapshot);
   });
