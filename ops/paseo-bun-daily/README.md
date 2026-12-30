@@ -1,6 +1,6 @@
 # Daily Paseo Bun builds on CachyOS
 
-The local systemd user timer starts at 04:00 Asia/Jakarta. The 05:00 activation retries a missed or failed run. A successful check skips the retry. A lock prevents overlap. The timer can catch up when the machine resumes before 06:00. It does not wake a sleeping machine. The runner reserves the final 30 seconds for cleanup. It leaves installed clients, live profiles and the user's Git checkout alone.
+The local systemd user timer starts at 04:00 Asia/Jakarta. The 05:00 activation retries a missed or failed run. A successful check skips the retry. A lock prevents overlap. The timer can catch up when the machine resumes before 06:00. It does not wake a sleeping machine. The runner reserves the final 30 seconds for cleanup. It leaves running clients, live profiles and the user's Git checkout alone.
 
 The job checks the private GitHub main branch and the newest numbered maci0/paseo branch ending in `-bun` or `-tp`. With equal numeric versions it prefers `-bun`. Only changes on the remote branches trigger a build. Uncommitted work and local commits that have not been pushed stay private to the checkout.
 
@@ -12,6 +12,22 @@ The job checks the private GitHub main branch and the newest numbered maci0/pase
 4. Keep the verified Linux archives and remove the Linux build directory. From the same commit and traced application files, stage the Windows runtime packages pinned in the npm lockfile. Cross-compile the unsigned Tauri launcher with Rust and MinGW. Prebundle the Windows JS graph, then compile it to native AOT with Windows Bun under Wine. Use a disposable Wine prefix to check versions, web assets, Elysia, daemon startup and the plugin lifecycle. Native Windows WebView2 and ConPTY still need Windows testing.
 5. Verify commit metadata, runtime, target architecture and checksums for both platforms. Recheck the fork and its base commit, then push a fast-forward update. Publish the Linux and Windows x64 desktop and CLI tarballs with four SHA-256 files as a private GitHub prerelease under `bun-daily-v<version>-<commit>`. Compare uploaded digests before publishing. The stable release stays unchanged. A failed upload can resume from the draft on a later run.
 6. Remove the checkout, build tools, temporary profiles, generated assets and compiler output on success or failure. The runner recovers abandoned work on its next start. It keeps the download caches under `~/.cache/paseo-bun-daily`, small JSON records in `~/.local/state/paseo-bun-daily` and the systemd journal. Resource limits are in the service file.
+
+## Automatic installation on CachyOS
+
+Run `./install.sh --auto-install` from this directory to enable updates for this user on this machine. The setting lives in `~/.local/state/paseo-bun-daily/auto-install`. Running `./install.sh` again preserves the setting. Use `./install.sh --no-auto-install` to stop updates while keeping the build timer.
+
+The daily job and the registered manual publisher install the Linux x64 desktop bundle, which also contains the CLI, after publishing a verified private release. The installer expects an existing `~/.local/opt/paseo-bun-current` symlink to a versioned directory under `~/.local/opt`. It compares both files with the GitHub SHA-256 digests, checks the archive against its checksum, verifies the full source commit and runtime metadata, and runs both binaries with `--version` inside Bubblewrap. It reserves 1 GiB of free disk space during extraction and limits unpacking to 2 GiB.
+
+A successful check switches the current symlink atomically for the next launch. Running sessions and the daemon keep their existing binaries until they exit. The previous bundle stays available for rollback. Cleanup removes only older bundles marked by this installer and skips those with running executables. A failed scheduled installation can retry from the same published release without recompiling while private main stays at that commit. The Telegram success message includes an Installed row when automatic installation is enabled.
+
+| Purpose | Command |
+| --- | --- |
+| Install the last recorded daily release now | `python3 -B ~/.local/share/paseo-bun-daily/runner.py install` |
+| Switch to the previous bundle for future launches | `python3 -B ~/.local/share/paseo-bun-daily/runner.py rollback` |
+| Inspect the selected bundle | `readlink -f ~/.local/opt/paseo-bun-current` |
+
+Rollback leaves automatic installation enabled for future releases. Disable automatic installation first if you need to stay on the older build.
 
 ## Telegram alerts
 
@@ -40,5 +56,5 @@ The installer registers this checkout for manual builds. Running `bun run build:
 | Inspect the logs | `journalctl --user -u paseo-bun-daily.service -n 100 --no-pager` |
 | Preview a merge without publishing | `python3 -B ~/.local/share/paseo-bun-daily/runner.py check` |
 | Force an isolated build and test without publishing | `python3 -B ~/.local/share/paseo-bun-daily/runner.py verify` |
-| Test the runner using local repositories | `python3 -B test_daily.py` |
+| Test the runner using local repositories | `python3 -B -m unittest test_daily test_install_linux` |
 | Disable scheduling | `systemctl --user disable --now paseo-bun-daily.timer` |

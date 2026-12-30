@@ -53,6 +53,9 @@ def publish(source, bun):
         if runner.artifacts(source, commit, version) != assets:
             raise RuntimeError("Linux archives changed during Windows build")
         url = runner.release(commit, version, assets | windows)
+        if (runner.STATE / "auto-install").is_file():
+            runner.report("Installing Linux desktop and CLI", commit=commit, url=url)
+            runner.install_published(commit, version, assets)
         runner.report("Published", commit=commit, url=url)
         print(f"Private Linux and Windows release for {commit[:12]}: {url}", flush=True)
 

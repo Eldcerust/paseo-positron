@@ -15,6 +15,7 @@ import tempfile
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+import install_linux
 import sandbox
 import telegram_notify
 from merge import MergeConflict, git, integrate, tip
@@ -272,6 +273,44 @@ def release(commit, version, assets):
     return info["html_url"]
 
 
+def install_published(commit, version, assets=()):
+    """Reuse matching local files or fetch the exact pair from the private release."""
+    if not re.fullmatch(install_linux.COMMIT, commit) or not re.fullmatch(install_linux.VERSION, version):
+        raise ValueError("Invalid desktop release identity")
+    tag = f"bun-daily-v{version}-{commit[:12]}"
+    info = release_info(tag)
+    if not info or info["draft"] or not info["prerelease"] or info["target_commitish"] != commit:
+        raise RuntimeError("Expected a published desktop release at the recorded commit")
+    digests = {a["name"]: a["digest"] for a in info["assets"]}
+    name = f"paseo-bun-desktop-{version}-linux-x64-aot.tar.gz"
+    local = {p.name: p for p in assets}
+    with tempfile.TemporaryDirectory(prefix="paseo-download-") as tmp:
+        paths = []
+        for filename in (name, name + ".sha256"):
+            if not re.fullmatch("sha256:[a-f0-9]{64}", digests.get(filename) or ""):
+                raise RuntimeError(f"Missing release digest for {filename}")
+            path = local.get(filename)
+            if path is None or digest(path) != digests[filename]:
+                path = Path(tmp) / filename
+                run("gh", "release", "download", tag, "-R", FORK, "-p", filename, "-O", path)
+            paths.append(path)
+        return install_linux.install(*paths, commit, version, digests)
+
+
+def finish_release(commit, version, upstream, url, assets=()):
+    baseline = dict(commit=commit, upstream=upstream, url=url, version=version)
+    auto = (STATE / "auto-install").is_file()
+    if auto:
+        record("baseline.json", **baseline, install_pending=True)
+        report("Installing Linux desktop and CLI", commit=commit, url=url)
+        install_published(commit, version, assets)
+    record("baseline.json", **baseline)
+    delivery = telegram_notify.build_event(
+        "Build succeeded", version=version, commit=commit, url=url, installed=auto
+    )
+    report("Published", commit=commit, url=url, telegram=delivery, installed=auto)
+
+
 def sync(root, seed, mode):
     try:
         return run_pipeline(root, seed, mode)
@@ -303,6 +342,10 @@ def run_pipeline(root, seed, mode):
         )
     )
     last = read("baseline.json")
+    if mode == "daily" and last.get("install_pending") and last.get("commit") == head:
+        finish_release(head, last["version"], last["upstream"], last["url"])
+        if last["upstream"] == upstream:
+            return
     if (
         mode != "verify"
         and last.get("commit") == head
@@ -397,11 +440,7 @@ def run_pipeline(root, seed, mode):
     if remote_main() != commit:
         raise RuntimeError("Could not confirm published main")
     url = release(commit, version, assets)
-    record("baseline.json", commit=commit, upstream=upstream, url=url)
-    delivery = telegram_notify.build_event(
-        "Build succeeded", version=version, commit=commit, url=url
-    )
-    report("Published", commit=commit, url=url, telegram=delivery)
+    finish_release(commit, version, upstream, url, assets)
 
 
 def cleanup():
@@ -422,7 +461,8 @@ def cleanup():
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=("daily", "check", "verify", "cleanup"))
+    parser.add_argument("mode", choices=("daily", "check", "verify", "cleanup", "install", "rollback"))
+    parser.add_argument("--archive-dir", type=Path, help="Local cache for the install command")
     args = parser.parse_args()
     os.umask(0o077)
     STATE.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -434,6 +474,22 @@ def main():
             return
         cleanup()
         if args.mode == "cleanup":
+            return
+        if args.mode == "rollback":
+            install_linux.rollback()
+            return
+        if args.mode == "install":
+            check_private()
+            last = read("baseline.json")
+            tag = last.get("url", "").rsplit("/", 1)[-1]
+            match = re.fullmatch(rf"bun-daily-v({install_linux.VERSION})-([0-9a-f]{{12}})", tag)
+            if not match or match[2] != last.get("commit", "")[:12]:
+                raise RuntimeError("No recorded desktop release")
+            assets = args.archive_dir.iterdir() if args.archive_dir else ()
+            install_published(last["commit"], match[1], assets)
+            if last.pop("install_pending", False):
+                last.pop("time", None)
+                record("baseline.json", **last)
             return
         start = now()
         if args.mode == "daily":

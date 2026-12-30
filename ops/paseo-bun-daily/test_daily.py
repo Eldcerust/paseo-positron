@@ -253,6 +253,34 @@ class DailyTest(unittest.TestCase):
         self.assertEqual([c.args[0] for c in self.events.call_args_list],
                          ["Building", "Build succeeded"])
 
+    def test_install_retries_after_publication_without_rebuilding(self):
+        self.setup_remote()
+        (self.state / "auto-install").touch()
+        with patch.object(runner, "install_published", side_effect=[RuntimeError("probe failed"), None]) as install:
+            with self.assertRaisesRegex(RuntimeError, "probe failed"):
+                self.attempt()
+            self.assertTrue(runner.read("baseline.json")["install_pending"])
+            self.assertEqual(runner.read("status.json")["failed_stage"], "Installing Linux desktop and CLI")
+            self.attempt()
+            self.assertNotIn("install_pending", runner.read("baseline.json"))
+            self.assertEqual(install.call_count, 2)
+            install.assert_called_with(runner.remote_main(), "0.23.0", ())
+            self.assertTrue(self.events.call_args.kwargs["installed"])
+            self.attempt()
+            self.assertEqual(install.call_count, 2)
+        self.release.assert_called_once()
+        self.assertEqual(self.execute.call_count, 3)
+        self.assertEqual([c.args[0] for c in self.events.call_args_list],
+                         ["Building", "Build failed", "Build succeeded"])
+
+    def test_local_auto_install_uses_verified_linux_assets(self):
+        self.setup_local()
+        (self.state / "auto-install").touch()
+        with patch.object(runner, "install_published") as install:
+            publish_local.publish(self.repo, self.bun)
+            install.assert_called_once_with(self.private, "0.23.0", self.assets.return_value)
+        self.assertFalse(runner.read("baseline.json"))
+
     def test_build_failure_alert_is_safe_and_preview_is_quiet(self):
         self.setup_remote()
         self.execute.side_effect = [None, None, RuntimeError("private log")]

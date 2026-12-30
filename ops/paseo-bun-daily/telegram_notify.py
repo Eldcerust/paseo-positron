@@ -48,7 +48,7 @@ def card(event, rows):
     return f"<b>{ICONS[event]} {event} · {APP}</b>\n<pre>{html.escape(body, quote=False)}</pre>"
 
 
-def build_message(event, *, version=None, source=None, commit=None, step=None, error=None, url=None):
+def build_message(event, *, version=None, source=None, commit=None, step=None, error=None, url=None, installed=False):
     rows = [("Targets", TARGETS)]
     if version:
         rows.append(("Version", f"v{version}"))
@@ -56,6 +56,8 @@ def build_message(event, *, version=None, source=None, commit=None, step=None, e
         rows.append(("Source", source))
     if commit:
         rows.append(("Commit", commit[:12]))
+    if installed:
+        rows.append(("Installed", "Linux desktop + CLI"))
     if step:
         rows.append(("Step", step))
     if error:
