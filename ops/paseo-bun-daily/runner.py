@@ -282,7 +282,7 @@ def sync(root, seed, mode):
         details = {"failed_stage": stage, "error": str(error)[:2000]}
         if mode == "daily":
             details["telegram"] = telegram_notify.build_event(
-                "Build failed", f"Step: {stage} ({type(error).__name__})"
+                "Build failed", step=stage, error=type(error).__name__
             )
         report("Failed", **details)
         raise
@@ -348,7 +348,7 @@ def run_pipeline(root, seed, mode):
         report("Already integrated", commit=head)
         return
     if mode == "daily":
-        telegram_notify.build_event("Building", f"v{version} · {branch} · {commit[:12]}")
+        telegram_notify.build_event("Building", version=version, source=branch, commit=commit)
     if shutil.disk_usage(root).free < 9 * 1024**3:
         raise RuntimeError("Less than 9 GiB available in temporary storage")
     report("Preparing isolated build", commit=commit, version=version)
@@ -398,7 +398,9 @@ def run_pipeline(root, seed, mode):
         raise RuntimeError("Could not confirm published main")
     url = release(commit, version, assets)
     record("baseline.json", commit=commit, upstream=upstream, url=url)
-    delivery = telegram_notify.build_event("Build succeeded", f"v{version} · {commit[:12]}\n{url}")
+    delivery = telegram_notify.build_event(
+        "Build succeeded", version=version, commit=commit, url=url
+    )
     report("Published", commit=commit, url=url, telegram=delivery)
 
 

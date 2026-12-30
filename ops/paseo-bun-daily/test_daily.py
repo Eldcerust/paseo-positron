@@ -260,8 +260,8 @@ class DailyTest(unittest.TestCase):
             self.attempt()
         self.assertEqual([c.args[0] for c in self.events.call_args_list],
                          ["Building", "Build failed"])
-        self.assertIn("verify", self.events.call_args.args[1])
-        self.assertNotIn("private log", self.events.call_args.args[1])
+        self.assertIn("verify", self.events.call_args.kwargs["step"])
+        self.assertNotIn("private log", str(self.events.call_args))
         self.assertEqual(runner.read("status.json")["failed_stage"], "verify")
         self.events.reset_mock()
         with tempfile.TemporaryDirectory(dir=self.root) as root:
@@ -594,10 +594,45 @@ class DailyTest(unittest.TestCase):
 
 
 class BuildAlertTests(unittest.TestCase):
+    def test_telegram_html_card_and_clickable_release(self):
+        url = "https://github.com/example/app/releases/tag/v1?x=1&y=2"
+        with (patch.object(telegram_notify, "settings", return_value={"token": "123:test", "chat_id": 1}),
+              patch.object(telegram_notify.socket, "gethostname", return_value="a&b"),
+              patch.object(telegram_notify.time, "gmtime", return_value=telegram_notify.time.gmtime(0)),
+              patch.object(telegram_notify.http.client, "HTTPSConnection") as https):
+            conn = https.return_value
+            conn.getresponse.return_value.status = 200
+            conn.getresponse.return_value.read.return_value = b'{"ok":true}'
+            result = telegram_notify.build_event(
+                "Build succeeded", version="1.0", commit="0123456789abcdef", url=url
+            )
+            self.assertEqual(result, "sent")
+            payload = json.loads(conn.request.call_args.args[2])
+        self.assertEqual(payload["parse_mode"], "HTML")
+        self.assertTrue(payload["link_preview_options"]["is_disabled"])
+        self.assertEqual(payload["text"], (
+            "<b>✅ Build succeeded · Paseo Bun</b>\n"
+            "<pre>Targets   Linux, Windows\nVersion   v1.0\nCommit    0123456789ab\n"
+            "Host      a&amp;b\nTime      1970-01-01 00:00 UTC</pre>\n"
+            '<a href="https://github.com/example/app/releases/tag/v1?x=1&amp;y=2">View release</a>'
+        ))
+
+    def test_start_failure_and_conflict_escape_dynamic_values(self):
+        start = telegram_notify.build_message("Building", source="dev<1&2")
+        self.assertIn("🔨 Building · Paseo Bun", start)
+        self.assertIn("Source    dev&lt;1&amp;2", start)
+        failure = telegram_notify.build_message("Build failed", step="verify", error="TimeoutError")
+        self.assertIn("❌ Build failed · Paseo Bun", failure)
+        self.assertIn("Step      verify\nError     TimeoutError", failure)
+        conflict = telegram_notify.message("fork", "branch", "a", "b", ["a</pre>&b\nfile"])
+        self.assertIn("⚠️ Merge conflict · Paseo Bun", conflict)
+        self.assertIn("a&lt;/pre&gt;&amp;b?file", conflict)
+        self.assertEqual(conflict.count("</pre>"), 1)
+
     def test_transient_error_retries_until_acknowledged(self):
         with (patch.object(telegram_notify, "deliver", side_effect=["delivery failed", "sent"]) as deliver,
               patch.object(telegram_notify.time, "sleep") as sleep):
-            self.assertEqual(telegram_notify.build_event("Build succeeded", "release link"), "sent")
+            self.assertEqual(telegram_notify.build_event("Build succeeded", version="1"), "sent")
         self.assertEqual(deliver.call_count, 2)
         self.assertEqual(deliver.call_args_list[0], deliver.call_args_list[1])
         sleep.assert_called_once_with(2)
@@ -606,7 +641,7 @@ class BuildAlertTests(unittest.TestCase):
         for result, attempts in [("delivery failed", 3), ("credential missing or invalid", 1)]:
             with (patch.object(telegram_notify, "deliver", return_value=result) as deliver,
                   patch.object(telegram_notify.time, "sleep")):
-                self.assertEqual(telegram_notify.build_event("Building", "v1"), result)
+                self.assertEqual(telegram_notify.build_event("Building", version="1"), result)
                 self.assertEqual(deliver.call_count, attempts)
 
 
