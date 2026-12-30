@@ -593,5 +593,22 @@ class DailyTest(unittest.TestCase):
                 self.assertEqual(sync.call_count, int(hour == 4))
 
 
+class BuildAlertTests(unittest.TestCase):
+    def test_transient_error_retries_until_acknowledged(self):
+        with (patch.object(telegram_notify, "deliver", side_effect=["delivery failed", "sent"]) as deliver,
+              patch.object(telegram_notify.time, "sleep") as sleep):
+            self.assertEqual(telegram_notify.build_event("Build succeeded", "release link"), "sent")
+        self.assertEqual(deliver.call_count, 2)
+        self.assertEqual(deliver.call_args_list[0], deliver.call_args_list[1])
+        sleep.assert_called_once_with(2)
+
+    def test_failure_retries_are_bounded_and_bad_credentials_are_not_retried(self):
+        for result, attempts in [("delivery failed", 3), ("credential missing or invalid", 1)]:
+            with (patch.object(telegram_notify, "deliver", return_value=result) as deliver,
+                  patch.object(telegram_notify.time, "sleep")):
+                self.assertEqual(telegram_notify.build_event("Building", "v1"), result)
+                self.assertEqual(deliver.call_count, attempts)
+
+
 if __name__ == "__main__":
     unittest.main()

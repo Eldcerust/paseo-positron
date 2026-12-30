@@ -15,6 +15,8 @@ The job checks the private GitHub main branch and the newest numbered maci0/pase
 
 ## Telegram alerts
 
+Build messages get up to three delivery attempts, with waits of two and eight seconds after unsuccessful requests. A confirmed response stops retries. An ambiguous timeout can produce a duplicate. Invalid local credentials skip retries, and Telegram outages leave build results intact.
+
 Daily release jobs send a Telegram alert when a build starts, when publication succeeds and when a build fails. Success includes the private release link. Failure identifies the last step and exception type. Unchanged checks stay quiet. Delivery errors are logged without blocking the build.
 
 Only scheduled runs send conflict alerts. Each alert includes the machine, fork, upstream branch, abbreviated commits, conflict count and up to ten paths. The full list and delivery status appear in `status.json`. File contents stay local. After Telegram confirms delivery, `notified.json` suppresses repeats for the same pair of commits. Failed delivery leaves the run blocked and eligible for retry at the next scheduled check. Preview and verification runs never send alerts.

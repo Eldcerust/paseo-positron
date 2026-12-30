@@ -5,6 +5,7 @@ import json
 import re
 import socket
 import subprocess
+import time
 from pathlib import Path
 
 CREDENTIAL = Path.home() / ".config/paseo-bun-daily/telegram.cred"
@@ -59,7 +60,13 @@ def build_event(event, detail):
     # Only pass runner-generated metadata. Raw logs can contain credentials.
     try:
         title = "Paseo Bun · Linux + Windows"
-        result = deliver(f"{title} · {event}\n{socket.gethostname()}\n{detail}")
+        text = f"{title} · {event}\n{socket.gethostname()}\n{detail}"
+        for delay in (0, 2, 8):
+            if delay:
+                time.sleep(delay)
+            result = deliver(text)
+            if result != "delivery failed":
+                break
     except Exception:
         result = "delivery failed"
     print(f"Telegram {event}: {result}", flush=True)
