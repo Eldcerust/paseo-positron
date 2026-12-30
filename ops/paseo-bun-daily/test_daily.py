@@ -16,6 +16,9 @@ from merge import git
 
 class DailyTest(unittest.TestCase):
     def setUp(self):
+        self.events = self.enterContext(
+            patch.object(telegram_notify, "build_event", return_value="sent")
+        )
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
@@ -247,6 +250,23 @@ class DailyTest(unittest.TestCase):
         self.attempt()
         self.release.assert_called_once()
         self.assertEqual(self.execute.call_count, 3)
+        self.assertEqual([c.args[0] for c in self.events.call_args_list],
+                         ["Building", "Build succeeded"])
+
+    def test_build_failure_alert_is_safe_and_preview_is_quiet(self):
+        self.setup_remote()
+        self.execute.side_effect = [None, None, RuntimeError("private log")]
+        with self.assertRaises(RuntimeError):
+            self.attempt()
+        self.assertEqual([c.args[0] for c in self.events.call_args_list],
+                         ["Building", "Build failed"])
+        self.assertIn("verify", self.events.call_args.args[1])
+        self.assertNotIn("private log", self.events.call_args.args[1])
+        self.assertEqual(runner.read("status.json")["failed_stage"], "verify")
+        self.events.reset_mock()
+        with tempfile.TemporaryDirectory(dir=self.root) as root:
+            runner.sync(Path(root), self.repo, "check")
+        self.events.assert_not_called()
 
     def test_daily_release_combines_both_platforms_and_cleans_linux_work(self):
         self.setup_remote()

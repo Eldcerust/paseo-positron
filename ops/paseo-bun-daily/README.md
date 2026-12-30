@@ -15,6 +15,8 @@ The job checks the private GitHub main branch and the newest numbered maci0/pase
 
 ## Telegram alerts
 
+Daily release jobs send a Telegram alert when a build starts, when publication succeeds and when a build fails. Success includes the private release link. Failure identifies the last step and exception type. Unchanged checks stay quiet. Delivery errors are logged without blocking the build.
+
 Only scheduled runs send conflict alerts. Each alert includes the machine, fork, upstream branch, abbreviated commits, conflict count and up to ten paths. The full list and delivery status appear in `status.json`. File contents stay local. After Telegram confirms delivery, `notified.json` suppresses repeats for the same pair of commits. Failed delivery leaves the run blocked and eligible for retry at the next scheduled check. Preview and verification runs never send alerts.
 
 The host reads `~/.config/paseo-bun-daily/telegram.cred` only when an alert is needed. Supply JSON with `token`, `chat_id` and optional `message_thread_id` through a private pipe to `systemd-creds encrypt --user --name=paseo-bun-telegram - ~/.config/paseo-bun-daily/telegram.cred`. Use a private directory (0700) and file (0600). Keep the credential outside the checkout and runner directory. Refresh the encrypted copy when the bot token or destination changes. A missing credential still blocks a conflicting merge.

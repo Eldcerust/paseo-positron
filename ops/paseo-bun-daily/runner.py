@@ -273,6 +273,22 @@ def release(commit, version, assets):
 
 
 def sync(root, seed, mode):
+    try:
+        return run_pipeline(root, seed, mode)
+    except MergeConflict:
+        raise  # The per-commit conflict alert owns this case.
+    except Exception as error:
+        stage = read("status.json").get("stage", "setup")
+        details = {"failed_stage": stage, "error": str(error)[:2000]}
+        if mode == "daily":
+            details["telegram"] = telegram_notify.build_event(
+                "Build failed", f"Step: {stage} ({type(error).__name__})"
+            )
+        report("Failed", **details)
+        raise
+
+
+def run_pipeline(root, seed, mode):
     report("Checking private fork and upstream")
     check_private()
     head = remote_main()
@@ -331,6 +347,8 @@ def sync(root, seed, mode):
         record("baseline.json", commit=head, upstream=upstream, url=last.get("url"))
         report("Already integrated", commit=head)
         return
+    if mode == "daily":
+        telegram_notify.build_event("Building", f"v{version} · {branch} · {commit[:12]}")
     if shutil.disk_usage(root).free < 9 * 1024**3:
         raise RuntimeError("Less than 9 GiB available in temporary storage")
     report("Preparing isolated build", commit=commit, version=version)
@@ -380,7 +398,8 @@ def sync(root, seed, mode):
         raise RuntimeError("Could not confirm published main")
     url = release(commit, version, assets)
     record("baseline.json", commit=commit, upstream=upstream, url=url)
-    report("Published", commit=commit, url=url)
+    delivery = telegram_notify.build_event("Build succeeded", f"v{version} · {commit[:12]}\n{url}")
+    report("Published", commit=commit, url=url, telegram=delivery)
 
 
 def cleanup():
@@ -443,9 +462,6 @@ def main():
         except MergeConflict as conflict:
             # sync already recorded the paths and delivery status. Keep the job failed.
             raise SystemExit(str(conflict)) from None
-        except Exception as error:
-            report("Failed", error=str(error)[:2000])
-            raise
         finally:
             signal.alarm(0)
             cleanup()

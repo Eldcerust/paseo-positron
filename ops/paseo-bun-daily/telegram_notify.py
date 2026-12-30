@@ -1,4 +1,4 @@
-"""Host-only Telegram delivery for blocked daily merges."""
+"""Host-only Telegram delivery for build events and merge conflicts."""
 
 import http.client
 import json
@@ -52,6 +52,21 @@ def message(fork, branch, head, upstream, paths):
 
 
 def send(fork, branch, head, upstream, paths):
+    return deliver(message(fork, branch, head, upstream, paths))
+
+
+def build_event(event, detail):
+    # Only pass runner-generated metadata. Raw logs can contain credentials.
+    try:
+        title = "Paseo Bun · Linux + Windows"
+        result = deliver(f"{title} · {event}\n{socket.gethostname()}\n{detail}")
+    except Exception:
+        result = "delivery failed"
+    print(f"Telegram {event}: {result}", flush=True)
+    return result
+
+
+def deliver(text):
     # Never pass a bot URL, response body or exception from the API to the journal.
     try:
         config = settings()
@@ -61,7 +76,7 @@ def send(fork, branch, head, upstream, paths):
     try:
         payload = {
             "chat_id": config["chat_id"],
-            "text": message(fork, branch, head, upstream, paths),
+            "text": text,
             "link_preview_options": {"is_disabled": True},
         }
         if config.get("message_thread_id"):
