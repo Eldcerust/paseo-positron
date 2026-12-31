@@ -1,5 +1,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(target_os = "linux")]
+mod desktop_log;
+#[cfg(target_os = "linux")]
+mod renderer;
+
 use std::{
     io::{BufRead, BufReader},
     process::{Child, Command, Stdio},
@@ -291,7 +296,7 @@ fn main() {
                 let capture_origin = url.clone();
                 let opener = app.handle().clone();
                 let popup_opener = opener.clone();
-                WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
+                let _window = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
                     .title("Paseo Bun — AOT + Elysia + Tauri v2")
                     .inner_size(1280.0, 860.0)
                     .min_inner_size(900.0, 600.0)
@@ -322,6 +327,8 @@ fn main() {
                         tauri::webview::NewWindowResponse::Deny
                     })
                     .build()?;
+                #[cfg(target_os = "linux")]
+                _window.with_webview(|webview| renderer::watch(webview.inner()))?;
                 Ok(())
             })();
             if let Err(error) = result {
