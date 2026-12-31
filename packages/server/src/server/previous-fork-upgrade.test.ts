@@ -13,6 +13,7 @@ import {
 } from "./agent/agent-storage.js";
 import { timelineSchema } from "./agent/timeline/internal/sqlite-backend.js";
 import { openDaemonDatabase, type DaemonDatabase } from "./database/index.js";
+import { readAllDatabaseAgentRecords } from "./test-utils/agent-storage.js";
 import { SqliteWorkspaceRegistry, workspaceRegistrySchema } from "./sqlite-workspace-registry.js";
 import {
   SqliteWorkspaceRegistryStorage,
@@ -150,9 +151,12 @@ async function withUpgraded<T>(
 }
 
 async function upgradedAgents(): Promise<Record<string, string | null | undefined>> {
-  return withUpgraded(async ({ agents }) =>
-    Object.fromEntries((await agents.listAll()).map((record) => [record.id, record.title])),
-  );
+  return withUpgraded(async ({ database, agents }) => {
+    await agents.initialize();
+    return Object.fromEntries(
+      readAllDatabaseAgentRecords(database).map((record) => [record.id, record.title]),
+    );
+  });
 }
 
 async function upgradedWorkspaces(): Promise<Record<string, string>> {

@@ -1,4 +1,5 @@
 import { isSameOrDescendantPath } from "../path-utils.js";
+import { compareUtf8Binary } from "../pagination/sortable-pager.js";
 import type {
   AgentListItemPayload,
   AgentSnapshotPayload,
@@ -549,19 +550,6 @@ export const AGENT_STATUS_SORT_ORDER: Record<string, number> = {
   closed: 4,
 };
 
-const AGENT_LIST_ID_COLLATOR = new Intl.Collator();
-const RESOLVED_LIST_ID_COLLATION = AGENT_LIST_ID_COLLATOR.resolvedOptions();
-const CAN_USE_CODE_UNIT_LIST_ID_SORT =
-  (RESOLVED_LIST_ID_COLLATION.locale === "en" ||
-    RESOLVED_LIST_ID_COLLATION.locale.startsWith("en-") ||
-    RESOLVED_LIST_ID_COLLATION.locale === "und") &&
-  RESOLVED_LIST_ID_COLLATION.usage === "sort" &&
-  RESOLVED_LIST_ID_COLLATION.sensitivity === "variant" &&
-  !RESOLVED_LIST_ID_COLLATION.ignorePunctuation &&
-  !RESOLVED_LIST_ID_COLLATION.numeric &&
-  RESOLVED_LIST_ID_COLLATION.collation === "default";
-const SIMPLE_LIST_ID_RE = /^[-0-9a-z]+$/;
-
 export function compareAgentListItems(
   a: AgentActivityComparable,
   b: AgentActivityComparable,
@@ -573,7 +561,7 @@ export function compareAgentListItems(
   }
 
   const statusDelta =
-    (AGENT_STATUS_SORT_ORDER[a.status] ?? 999) - (AGENT_STATUS_SORT_ORDER[b.status] ?? 999);
+    (AGENT_STATUS_SORT_ORDER[a.status] ?? 4) - (AGENT_STATUS_SORT_ORDER[b.status] ?? 4);
   if (statusDelta !== 0) {
     return statusDelta;
   }
@@ -583,15 +571,7 @@ export function compareAgentListItems(
     return timeDelta;
   }
 
-  if (a.id === b.id) return 0;
-  if (
-    CAN_USE_CODE_UNIT_LIST_ID_SORT &&
-    SIMPLE_LIST_ID_RE.test(a.id) &&
-    SIMPLE_LIST_ID_RE.test(b.id)
-  ) {
-    return a.id < b.id ? -1 : 1;
-  }
-  return AGENT_LIST_ID_COLLATOR.compare(a.id, b.id);
+  return compareUtf8Binary(a.id, b.id);
 }
 
 const WINDOWS_DRIVE_PREFIX_RE = /^[a-zA-Z]:\//;
@@ -617,7 +597,7 @@ function getAgentListStatusRank(status: string): number {
     case "closed":
       return 4;
     default:
-      return 999;
+      return 4;
   }
 }
 

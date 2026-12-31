@@ -18,6 +18,30 @@ export interface SortablePagerConfig<TItem, K extends string> {
   label: string;
   getId: (item: TItem) => string;
   getSortValue: (item: TItem, key: K) => CursorSortValue;
+  /** String comparator for string sort keys and `id` tie-breaking. Defaults to `localeCompare`. */
+  compareStrings?: (left: string, right: string) => number;
+}
+
+/** Matches SQLite's built-in ASCII-only `LOWER()`. */
+export function toSqliteAsciiLower(value: string): string {
+  return value.replace(/[A-Z]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) + 32));
+}
+
+/** Matches SQLite's `BINARY` UTF-8 byte order (identical to Unicode code-point order). */
+export function compareUtf8Binary(left: string, right: string): number {
+  if (left === right) return 0;
+  const minLen = Math.min(left.length, right.length);
+  for (let i = 0; i < minLen; i++) {
+    const a = left.charCodeAt(i);
+    const b = right.charCodeAt(i);
+    if (a !== b) {
+      if ((a >= 0xd800 && a <= 0xdfff) || (b >= 0xd800 && b <= 0xdfff)) {
+        return Buffer.compare(Buffer.from(left, "utf8"), Buffer.from(right, "utf8"));
+      }
+      return a < b ? -1 : 1;
+    }
+  }
+  return left.length < right.length ? -1 : 1;
 }
 
 interface RankedPrefix<T> {
@@ -53,7 +77,7 @@ const SIMPLE_ASCII_PRIMARY = (() => {
   return table;
 })();
 
-function compareStrings(left: string, right: string): number {
+function defaultCompareStrings(left: string, right: string): number {
   if (left === right) return 0;
   if (canUseSimpleAsciiSort) {
     const leftCode = left.charCodeAt(0);
@@ -93,7 +117,11 @@ function compareSimpleValues(left: CursorSortValue, right: CursorSortValue): num
 }
 
 export class SortablePager<TItem, K extends string> {
-  constructor(private readonly config: SortablePagerConfig<TItem, K>) {}
+  private readonly compareStrings: (left: string, right: string) => number;
+
+  constructor(private readonly config: SortablePagerConfig<TItem, K>) {
+    this.compareStrings = config.compareStrings ?? defaultCompareStrings;
+  }
 
   normalizeSort(sort: readonly SortSpec<K>[] | undefined): SortSpec<K>[] {
     if (!sort || sort.length === 0) {
@@ -112,15 +140,14 @@ export class SortablePager<TItem, K extends string> {
   }
 
   compare(left: TItem, right: TItem, sort: readonly SortSpec<K>[]): number {
-    for (const entry of sort) {
-      const leftVal = this.config.getSortValue(left, entry.key);
-      const rightVal = this.config.getSortValue(right, entry.key);
-      const delta = compareValues(leftVal, rightVal);
-      if (delta !== 0) {
-        return entry.direction === "asc" ? delta : -delta;
-      }
-    }
-    return compareStrings(this.config.getId(left), this.config.getId(right));
+    return compareRows(
+      sort,
+      this.config.getId(left),
+      this.config.getId(right),
+      (key) => this.config.getSortValue(left, key),
+      (key) => this.config.getSortValue(right, key),
+      this.compareStrings,
+    );
   }
 
   sorted<T extends TItem>(
@@ -245,6 +272,7 @@ export class SortablePager<TItem, K extends string> {
     const sign = direction === "asc" ? 1 : -1;
     const getSortValue = this.config.getSortValue;
     const getId = this.config.getId;
+    const compareStrings = this.compareStrings;
     interface Row {
       value: CursorSortValue;
       id: string;
@@ -252,7 +280,8 @@ export class SortablePager<TItem, K extends string> {
     }
     const rows: Row[] = [];
     const compare = (left: Row, right: Row) =>
-      sign * compareValues(left.value, right.value) || compareStrings(left.id, right.id);
+      sign * compareValues(left.value, right.value, compareStrings) ||
+      compareStrings(left.id, right.id);
     let boundary: Row | undefined;
     const cursorValue = cursor ? (cursor.values[key] ?? null) : null;
     const cursorId = cursor?.id;
@@ -264,7 +293,9 @@ export class SortablePager<TItem, K extends string> {
         const value = getSortValue(item, key);
         // Invalid numeric keys preserve the existing full-sort behavior.
         if (Number.isNaN(value)) return false;
-        const boundaryOrder = boundary ? sign * compareValues(value, boundary.value) : -1;
+        const boundaryOrder = boundary
+          ? sign * compareValues(value, boundary.value, compareStrings)
+          : -1;
         if (boundaryOrder > 0) continue;
         const id = getId(item);
         if (boundary && boundaryOrder === 0 && compareStrings(id, boundary.id) >= 0) continue;
@@ -284,9 +315,11 @@ export class SortablePager<TItem, K extends string> {
         const value = getSortValue(item, key);
         // Invalid numeric keys preserve the existing full-sort behavior.
         if (Number.isNaN(value)) return false;
-        const cursorOrder = sign * compareValues(value, cursorValue);
+        const cursorOrder = sign * compareValues(value, cursorValue, compareStrings);
         if (cursorOrder < 0) continue;
-        const boundaryOrder = boundary ? sign * compareValues(value, boundary.value) : -1;
+        const boundaryOrder = boundary
+          ? sign * compareValues(value, boundary.value, compareStrings)
+          : -1;
         if (boundaryOrder > 0) continue;
         const id = getId(item);
         if (cursorOrder === 0 && compareStrings(id, cursorId!) <= 0) continue;
@@ -331,9 +364,11 @@ export class SortablePager<TItem, K extends string> {
     incremental: boolean,
   ): Iterable<T> {
     // Date parsing and status projection are paid once per candidate.
+    const compareStrings = this.compareStrings;
+    const useAsciiShortcut = !this.config.compareStrings && canUseSimpleAsciiSort;
     let hasInvalidNumber = false;
-    let allSimpleValues = canUseSimpleAsciiSort;
-    let allSimpleIds = canUseSimpleAsciiSort;
+    let allSimpleValues = useAsciiShortcut;
+    let allSimpleIds = useAsciiShortcut;
     const readValue = (item: T, key: K) => {
       const value = this.config.getSortValue(item, key);
       if (typeof value === "number") {
@@ -364,7 +399,10 @@ export class SortablePager<TItem, K extends string> {
         value: readValue(item, key),
         id: readId(item),
       }));
-      const cmpValue = allSimpleValues ? compareSimpleValues : compareValues;
+      const cmpValue = allSimpleValues
+        ? compareSimpleValues
+        : (left: CursorSortValue, right: CursorSortValue) =>
+            compareValues(left, right, compareStrings);
       const cmpId = allSimpleIds ? compareCodeUnitStrings : compareStrings;
       return rankRows(
         rows,
@@ -378,7 +416,10 @@ export class SortablePager<TItem, K extends string> {
       values: sort.map(({ key }) => readValue(item, key)),
       id: readId(item),
     }));
-    const cmpValue = allSimpleValues ? compareSimpleValues : compareValues;
+    const cmpValue = allSimpleValues
+      ? compareSimpleValues
+      : (left: CursorSortValue, right: CursorSortValue) =>
+          compareValues(left, right, compareStrings);
     const cmpId = allSimpleIds ? compareCodeUnitStrings : compareStrings;
     return rankRows(
       rows,
@@ -394,16 +435,14 @@ export class SortablePager<TItem, K extends string> {
   }
 
   compareWithCursor(item: TItem, cursor: DecodedCursor<K>, sort: readonly SortSpec<K>[]): number {
-    for (const spec of sort) {
-      const leftValue = this.config.getSortValue(item, spec.key);
-      const rightValue = cursor.values[spec.key] ?? null;
-      const base = compareValues(leftValue, rightValue);
-      if (base === 0) {
-        continue;
-      }
-      return spec.direction === "asc" ? base : -base;
-    }
-    return compareStrings(this.config.getId(item), cursor.id);
+    return compareRows(
+      sort,
+      this.config.getId(item),
+      cursor.id,
+      (key) => this.config.getSortValue(item, key),
+      (key) => cursor.values[key] ?? null,
+      this.compareStrings,
+    );
   }
 
   encode(item: TItem, sort: readonly SortSpec<K>[]): string {
@@ -453,7 +492,11 @@ function* heapOrder<T, Row extends { item: T }>(
 
 export { CursorError };
 
-export function compareValues(left: CursorSortValue, right: CursorSortValue): number {
+export function compareValues(
+  left: CursorSortValue,
+  right: CursorSortValue,
+  compareStrings: (left: string, right: string) => number = defaultCompareStrings,
+): number {
   if (left === right) {
     return 0;
   }
@@ -469,5 +512,42 @@ export function compareValues(left: CursorSortValue, right: CursorSortValue): nu
   return compareStrings(
     typeof left === "string" ? left : String(left),
     typeof right === "string" ? right : String(right),
+  );
+}
+
+/**
+ * Compares two ordered key tuples according to `directions` and breaks ties by ascending `id`.
+ * Shared by `SortablePager` and the bounded SQLite/live-overlay merge in `AgentDirectory`.
+ */
+export function compareTupleWithId(
+  directions: readonly ("asc" | "desc")[],
+  leftId: string,
+  rightId: string,
+  leftValue: (index: number) => CursorSortValue,
+  rightValue: (index: number) => CursorSortValue,
+  compareStrings: (left: string, right: string) => number = defaultCompareStrings,
+): number {
+  for (let i = 0; i < directions.length; i++) {
+    const order = compareValues(leftValue(i), rightValue(i), compareStrings);
+    if (order !== 0) return directions[i] === "asc" ? order : -order;
+  }
+  return compareStrings(leftId, rightId);
+}
+
+function compareRows<K extends string>(
+  sort: readonly SortSpec<K>[],
+  leftId: string,
+  rightId: string,
+  left: (key: K, index: number) => CursorSortValue,
+  right: (key: K, index: number) => CursorSortValue,
+  compareStrings: (left: string, right: string) => number,
+) {
+  return compareTupleWithId(
+    sort.map((spec) => spec.direction),
+    leftId,
+    rightId,
+    (index) => left(sort[index]!.key, index),
+    (index) => right(sort[index]!.key, index),
+    compareStrings,
   );
 }

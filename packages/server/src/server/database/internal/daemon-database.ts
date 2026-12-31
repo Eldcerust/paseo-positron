@@ -139,6 +139,13 @@ export function openDaemonDatabase(input: {
     if (isFile) createPrivateFileIfMissing(input.path);
     connection = new sqlite.DatabaseSync(input.path, { timeout: BUSY_TIMEOUT_MS });
     assertSupported(connection);
+    // SQLite's built-in LOWER() folds ASCII only; Windows cwd queries need JS Unicode lowercasing.
+    // Porffor's node:sqlite shim does not implement DatabaseSync.prototype.function.
+    if (typeof connection.function === "function") {
+      connection.function("unicode_lower", { deterministic: true }, (value) =>
+        typeof value === "string" ? value.toLowerCase() : value,
+      );
+    }
     const schemaStatus = assertCompatibleSchema({
       connection,
       path: input.path,

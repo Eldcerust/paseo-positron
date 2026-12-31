@@ -371,20 +371,20 @@ interface TimelinePathResult {
   acknowledgedClientMessageIds: string[];
 }
 
-/** Live rows can load a new chat's history from its first row before its first page lands. */
+/**
+ * Without a loaded range, a tail page replaces whatever display-only rows are shown instead of
+ * merging onto them. Live rows can already have loaded a new chat from seq 1 before its first
+ * page lands, in which case `currentCursor` shares the page's epoch and resume rules apply.
+ */
 function isBootstrapTail({
   payload,
   isInitializing,
   hasActiveInitDeferred,
   currentCursor,
 }: ProcessTimelineResponseInput): boolean {
-  return (
-    !payload.reset &&
-    payload.direction === "tail" &&
-    isInitializing &&
-    hasActiveInitDeferred &&
-    currentCursor?.epoch !== payload.epoch
-  );
+  if (payload.reset || payload.direction !== "tail") return false;
+  if (!currentCursor) return true;
+  return isInitializing && hasActiveInitDeferred && currentCursor.epoch !== payload.epoch;
 }
 
 type ResumeTailPolicy =
@@ -471,10 +471,7 @@ function acceptAfterCoverage(
     return rejectCoverage(currentCursor);
   }
   if (!currentCursor) {
-    const cursor = { epoch: payload.epoch, ...page };
-    if (payload.direction !== "tail") return acceptCoverage(cursor);
-    // The first page of an empty chat is the only one that knows whether older turns exist.
-    return acceptCoverage(cursor, payload.hasOlder ? "available" : "none");
+    return acceptCoverage({ epoch: payload.epoch, ...page });
   }
   if (currentCursor.epoch !== payload.epoch || page.endSeq <= currentCursor.endSeq) {
     return rejectCoverage(currentCursor);
@@ -602,7 +599,7 @@ function applyTimelinePage(input: {
   };
 }
 
-function shouldResolveTimelineInit({
+function resolveTimelineInitOutcome({
   hasActiveInitDeferred,
   hasNewer,
   isInitializing,
@@ -616,17 +613,20 @@ function shouldResolveTimelineInit({
   initRequestDirection: InitRequestDirection;
   responseDirection: TimelineDirection;
   reset: boolean;
-}): boolean {
-  if (!hasActiveInitDeferred || !isInitializing) {
-    return false;
+}): { initResolution: "resolve" | null; clearInitializing: boolean } {
+  const isComplete = reset || (!hasNewer && responseDirection !== "before");
+  if (!isInitializing || !isComplete) {
+    return { initResolution: null, clearInitializing: false };
   }
-  if (reset) {
-    return true;
+  if (!hasActiveInitDeferred) {
+    return { initResolution: null, clearInitializing: true };
   }
-  if (responseDirection === "after" && hasNewer) {
-    return false;
-  }
-  return responseDirection === initRequestDirection;
+  const matchesInit =
+    reset || responseDirection === "tail" || responseDirection === initRequestDirection;
+  return {
+    initResolution: matchesInit ? "resolve" : null,
+    clearInitializing: matchesInit,
+  };
 }
 
 function applyTimelineReplacePath(args: {
@@ -924,7 +924,7 @@ export function processTimelineResponse(
   // ------------------------------------------------------------------
   // Init resolution
   // ------------------------------------------------------------------
-  const shouldResolveDeferredInit = shouldResolveTimelineInit({
+  const { initResolution, clearInitializing } = resolveTimelineInitOutcome({
     hasActiveInitDeferred,
     hasNewer: payload.hasNewer,
     isInitializing,
@@ -932,12 +932,6 @@ export function processTimelineResponse(
     responseDirection: payload.direction,
     reset: payload.reset,
   });
-  const timelineResponseComplete = payload.direction !== "after" || !payload.hasNewer;
-  const clearInitializing =
-    (shouldResolveDeferredInit || (isInitializing && !hasActiveInitDeferred)) &&
-    timelineResponseComplete;
-
-  const initResolution: "resolve" | "reject" | null = shouldResolveDeferredInit ? "resolve" : null;
   const commit = discard ? "discard" : "apply";
 
   return {

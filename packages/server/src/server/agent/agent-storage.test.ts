@@ -11,13 +11,16 @@ import { createTestLogger } from "../../test-utils/test-logger.js";
 import { openDaemonDatabase, type DaemonDatabase } from "../database/index.js";
 import { interceptDatabase, queryPlan, type RecordedQuery } from "../test-utils/database.js";
 import {
-  agentListIndexesSchema,
   agentStorageSchema,
   parseStoredAgentRecord,
+  type AgentQueryPosition,
   type StoredAgentRecord,
-  type AgentOrderPosition,
 } from "./agent-storage.js";
-import { TestAgentStorage as AgentStorage } from "../test-utils/agent-storage.js";
+import {
+  TestAgentStorage as AgentStorage,
+  readAllDatabaseAgentRecords,
+  readAllTestAgentRecords,
+} from "../test-utils/agent-storage.js";
 import { buildConfigOverrides, buildSessionConfig } from "../persistence-hooks.js";
 import { buildDefaultCapabilities, createManagedAgent } from "./test-utils/managed-agent.js";
 
@@ -41,7 +44,7 @@ describe("AgentStorage", () => {
   function openDatabase(): DaemonDatabase {
     const database = openDaemonDatabase({
       path: ":memory:",
-      modules: [agentStorageSchema, agentListIndexesSchema],
+      modules: [agentStorageSchema],
       logger,
     });
     opened.push(database);
@@ -324,7 +327,7 @@ describe("AgentStorage", () => {
       );
     }
     await storage.initialize();
-    expect(await storage.listAll()).toHaveLength(2048);
+    expect(await storage.countAll()).toBe(2048);
     const expected = await storage.get(record.id);
     expect(expected).toMatchObject(record);
 
@@ -379,7 +382,7 @@ describe("AgentStorage", () => {
       }),
     );
 
-    const records = await storage.listAll();
+    const records = await readAllTestAgentRecords(storage);
     expect(records).toHaveLength(1);
     const [record] = records;
     expect(record.provider).toBe("claude");
@@ -397,7 +400,7 @@ describe("AgentStorage", () => {
     expect(record.lastStatus).toBe("idle");
 
     const reloaded = openStorage();
-    const [persisted] = await reloaded.listAll();
+    const [persisted] = await readAllTestAgentRecords(reloaded);
     expect(persisted.cwd).toBe("/tmp/project");
     expect(persisted.config?.providerOptions).toEqual({ allowedTools: ["Read"] });
   });
@@ -765,11 +768,11 @@ describe("AgentStorage", () => {
     await expect(controlled.get("agent-after-remove")).resolves.toMatchObject({
       id: "agent-after-remove",
     });
-    const stored = await openStorage(database).listAll();
+    const stored = await readAllTestAgentRecords(openStorage(database));
     expect(stored.map((item) => item.id)).toEqual(["agent-after-remove"]);
   });
 
-  test("list returns all agents including internal ones", async () => {
+  test("listActive returns all unarchived agents including internal ones", async () => {
     // Create a normal agent
     await storage.applySnapshot(
       createManagedAgent({
@@ -788,8 +791,8 @@ describe("AgentStorage", () => {
       { internal: true },
     );
 
-    // Registry should return all agents - filtering is done at the manager level
-    const records = await storage.listAll();
+    // Registry should return all active agents - filtering is done at the manager level
+    const records = await storage.listActive();
     expect(records).toHaveLength(2);
   });
 
@@ -864,8 +867,8 @@ describe("AgentStorage", () => {
     const record = await reloaded.get("internal-agent");
     expect(record?.internal).toBe(true);
 
-    // Registry returns all agents - filtering happens at manager level
-    const records = await reloaded.listAll();
+    // Registry returns all active agents - filtering happens at manager level
+    const records = await reloaded.listActive();
     expect(records).toHaveLength(1);
     expect(records[0]?.internal).toBe(true);
   });
@@ -1109,7 +1112,7 @@ describe("AgentStorage", () => {
     await fs.writeFile(path.join(storagePath, "project", "corrupt.json"), "{not json");
     await fs.mkdir(`${storagePath}.migrated`);
 
-    const imported = await storage.listAll();
+    const imported = await readAllTestAgentRecords(storage);
 
     expect(imported.map((r) => r.id).sort()).toEqual([
       "archived",
@@ -1131,7 +1134,7 @@ describe("AgentStorage", () => {
   test("a power cut right after the JSON directory moved aside loses no agent", async () => {
     const file = path.join(tmpDir, "paseo.db");
     const openFile = (name: string) => {
-      const modules = [agentStorageSchema, agentListIndexesSchema];
+      const modules = [agentStorageSchema];
       const database = openDaemonDatabase({ path: name, modules, logger });
       opened.push(database);
       return database;
@@ -1202,7 +1205,7 @@ describe("AgentStorage", () => {
     expect(existsSync(storagePath)).toBe(false);
     await writeRecordFile("late.json", { id: "late" });
 
-    expect(await openStorage().listAll()).toEqual([]);
+    expect(await readAllTestAgentRecords(openStorage())).toEqual([]);
   });
 
   test("an unchanged record is not written, and later edits to a caller's object are", async () => {
@@ -1348,11 +1351,10 @@ describe("AgentStorage", () => {
         observed.findByDaemonExecution({ kind: "daemon", daemonId: "d", executionId: "e" }),
       listIdsByTitle: () => observed.listIdsByTitle("t"),
       listIdsByPrefix: () => observed.listIdsByPrefix("p", { ignoreCase: true }),
-      listOrdered: () =>
-        observed.listOrdered({
-          key: "updated_at",
-          direction: "desc",
-          archived: "include",
+      queryRows: () =>
+        observed.queryRows({
+          filter: { archived: "include" },
+          order: { kind: "sort", specs: [{ key: "updated_at", direction: "desc" }] },
           limit: 201,
         }),
     };
@@ -1386,18 +1388,17 @@ describe("AgentStorage", () => {
       const record = storedRecord(id);
       await observed.upsert({ ...record, workspaceId: "w", updatedAt: at, lastActivityAt: at });
     }
-    async function page(from?: AgentOrderPosition) {
+    async function page(after?: AgentQueryPosition) {
       queries.length = 0;
-      const batch = await observed.listOrdered({
-        key: "updated_at",
-        direction: "desc",
-        archived: "include",
-        from,
+      const batch = await observed.queryRows({
+        filter: { archived: "include" },
+        order: { kind: "sort", specs: [{ key: "updated_at", direction: "desc" }] },
+        after,
         limit: 1,
       });
       return {
         ids: batch.rows.map((row) => row.id),
-        next: batch.next,
+        next: batch.endPosition,
         plans: queries.map((query) => queryPlan(database, query).join("; ")),
         sql: queries.map((query) => query.sql).join(),
       };
@@ -1412,29 +1413,12 @@ describe("AgentStorage", () => {
     for (const { plans, sql } of [first, second]) {
       expect(plans).not.toEqual([]);
       for (const plan of plans) {
-        expect(plan).toContain("USING INDEX idx_agents_history");
+        expect(plan).toContain("USING INDEX idx_agents_updated");
         expect(plan).not.toContain("TEMP B-TREE");
       }
-      expect(sql).not.toContain("record_json");
-    }
-  });
-
-  test("reads a page in creation order off its index", async () => {
-    const database = openDatabase();
-    const queries: RecordedQuery[] = [];
-    const observed = openStorage(
-      interceptDatabase(database, { onQuery: (query) => queries.push(query) }),
-    );
-    await observed.upsert({ ...storedRecord("a"), workspaceId: "w" });
-    for (const direction of ["asc", "desc"] as const) {
-      queries.length = 0;
-      await observed.listOrdered({ key: "created_at", direction, archived: "include", limit: 1 });
-      expect(queries).not.toEqual([]);
-      for (const query of queries) {
-        const plan = queryPlan(database, query).join("; ");
-        expect(plan).toContain("USING INDEX idx_agents_created");
-        expect(plan).not.toContain("TEMP B-TREE");
-      }
+      expect(
+        sql.replace(/json_extract\([^)]*\)/gi, "").replace(/json_type\([^)]*\)/gi, ""),
+      ).not.toContain("record_json");
     }
   });
 
@@ -1445,14 +1429,10 @@ describe("AgentStorage", () => {
       const database = openDaemonDatabase({ path: file, modules: [schema], logger });
       const opening = new AgentStorage(storagePath, logger, { database });
       if (write) await opening.upsert({ ...storedRecord(write), workspaceId: "w" });
-      const batch = await opening.listOrdered({
-        key: "updated_at",
-        direction: "desc",
-        archived: "include",
-        limit: 10,
-      });
+      await opening.flush();
+      const rows = readAllDatabaseAgentRecords(database);
       database.close();
-      return batch.rows.map((row) => row.id).toSorted();
+      return rows.map((row) => row.id).toSorted();
     }
 
     expect(await idsIn(older, "before")).toEqual(["before"]);

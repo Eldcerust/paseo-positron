@@ -9,6 +9,7 @@ import type {
   WorkspaceDescriptorPayload,
 } from "../messages.js";
 import { expandUserPath } from "../path-utils.js";
+import { compareUtf8Binary } from "../pagination/sortable-pager.js";
 import { extractMetadataSearchFields, resolveWorkspaceRecencyMs } from "../workspace-directory.js";
 import { AGENT_STATUS_SORT_ORDER, resolveAgentListActivityTime } from "./agent-projections.js";
 import { AgentStatusEnum } from "./mcp-shared.js";
@@ -509,7 +510,7 @@ function compareAgentQueryCandidates(
   if (right.recencyMs !== left.recencyMs) {
     return right.recencyMs - left.recencyMs;
   }
-  const idDelta = compareIds(left.agent.id, right.agent.id);
+  const idDelta = compareUtf8Binary(left.agent.id, right.agent.id);
   if (idDelta !== 0) return idDelta;
   return left.index - right.index;
 }
@@ -527,7 +528,7 @@ function compareAgentQueryCandidateValues(
   if (right.recencyMs !== recencyMs) {
     return right.recencyMs - recencyMs;
   }
-  const idDelta = compareIds(id, right.agent.id);
+  const idDelta = compareUtf8Binary(id, right.agent.id);
   if (idDelta !== 0) return idDelta;
   return index - right.index;
 }
@@ -545,7 +546,7 @@ function compareAgentDefaultCandidates(
   if (right.recencyMs !== left.recencyMs) {
     return right.recencyMs - left.recencyMs;
   }
-  const idDelta = compareIds(left.agent.id, right.agent.id);
+  const idDelta = compareUtf8Binary(left.agent.id, right.agent.id);
   if (idDelta !== 0) return idDelta;
   return left.index - right.index;
 }
@@ -567,7 +568,7 @@ function compareAgentDefaultCandidateValues(
   if (right.recencyMs !== recencyMs) {
     return right.recencyMs - recencyMs;
   }
-  const idDelta = compareIds(id, right.agent.id);
+  const idDelta = compareUtf8Binary(id, right.agent.id);
   if (idDelta !== 0) return idDelta;
   return index - right.index;
 }
@@ -654,7 +655,7 @@ function insertAgentDefaultCandidate(
   index: number,
 ): boolean {
   const attention = agent.requiresAttention ? 1 : 0;
-  const statusRank = AGENT_STATUS_SORT_ORDER[agent.status] ?? 999;
+  const statusRank = AGENT_STATUS_SORT_ORDER[agent.status] ?? 4;
   if (limit <= 0 || topK.length < limit) {
     topK.push({
       agent,

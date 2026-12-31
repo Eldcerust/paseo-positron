@@ -1,4 +1,4 @@
-import { existsSync, statSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
@@ -118,25 +118,6 @@ function parseCredential(value: string): unknown | null {
   }
 }
 
-interface OpencodeDbCacheEntry {
-  mtimeMs: number;
-  size: number;
-  ino: number;
-  logins: OpencodeOauthLogin[];
-}
-const opencodeDbCache = new Map<string, OpencodeDbCacheEntry>();
-
-function getOpencodeDbStat(
-  path: string,
-): { mtimeMs: number; size: number; ino: number } | undefined {
-  try {
-    const info = statSync(path);
-    return { mtimeMs: info.mtimeMs, size: info.size, ino: info.ino };
-  } catch {
-    return undefined;
-  }
-}
-
 function readOpencodeLoginsFromDb(sqlite: Sqlite, path: string): OpencodeOauthLogin[] | null {
   let db: Database | undefined;
   try {
@@ -188,33 +169,8 @@ function readOpencodeLoginsFromDb(sqlite: Sqlite, path: string): OpencodeOauthLo
  */
 export function readOpencodeOauth(path: string, lookup: StoreLookup = {}): OpencodeOauthLogin[] {
   const sqlite = (lookup.sqlite ?? builtinSqlite)();
-  if (!sqlite || !existsSync(path)) {
-    opencodeDbCache.delete(path);
-    return [];
-  }
-  const useCache = lookup.sqlite === undefined;
-  const fileStat = useCache ? getOpencodeDbStat(path) : undefined;
-  if (useCache && !fileStat) {
-    opencodeDbCache.delete(path);
-    return [];
-  }
-  if (fileStat) {
-    const cached = opencodeDbCache.get(path);
-    if (
-      cached &&
-      cached.mtimeMs === fileStat.mtimeMs &&
-      cached.size === fileStat.size &&
-      cached.ino === fileStat.ino
-    ) {
-      return cached.logins;
-    }
-  }
-  const logins = readOpencodeLoginsFromDb(sqlite, path);
-  if (logins === null) return [];
-  if (fileStat) {
-    opencodeDbCache.set(path, { ...fileStat, logins });
-  }
-  return logins;
+  if (!sqlite || !existsSync(path)) return [];
+  return readOpencodeLoginsFromDb(sqlite, path) ?? [];
 }
 
 export async function readHarness(route: Extract<Route, { path: string }>) {

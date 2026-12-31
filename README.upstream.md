@@ -188,9 +188,9 @@ npx skills add getpaseo/paseo
 
 Then use them in any agent conversation:
 
-- `/paseo-handoff` — hand off work between agents. I use this to plan with Claude and then handoff to Codex to implement.
-- `/paseo-advisor` — spin up a single agent as an advisor for a second opinion, without delegating the work itself.
-- `/paseo-committee` — form a committee of two contrasting agents to step back, do root cause analysis, and produce a plan.
+- `/paseo-handoff` hands off work between agents, such as moving from planning in Claude to implementation in Codex.
+- `/paseo-advisor` gets a second opinion from one agent while the caller keeps ownership of the work.
+- `/paseo-committee` asks two agents with different perspectives to analyze the root cause and propose a plan.
 
 ## Development
 
@@ -228,8 +228,8 @@ Paseo is an independent project used by tens of thousands of developers daily, b
 
 ## Related projects
 
-- [getpaseo/paseo-relay](https://github.com/getpaseo/paseo-relay) — official distributed relay, written in Elixir
-- [paseo-vscode](https://marketplace.visualstudio.com/items?itemName=hinnes.paseo-vscode) — VS Code extension
+- [getpaseo/paseo-relay](https://github.com/getpaseo/paseo-relay) (official distributed relay written in Elixir)
+- [paseo-vscode](https://marketplace.visualstudio.com/items?itemName=hinnes.paseo-vscode) (VS Code extension)
 
 ## License
 

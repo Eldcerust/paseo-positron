@@ -10,6 +10,7 @@ import type { ManagedAgent } from "../agent-manager.js";
 import { createManagedAgent } from "../test-utils/managed-agent.js";
 import {
   TestAgentStorage as AgentStorage,
+  readAllTestAgentRecords,
   withHomeAgentStorage,
 } from "../../test-utils/agent-storage.js";
 import { buildArchivedAgentRecord } from "../agent-archive.js";
@@ -145,7 +146,9 @@ test("agents whose process still runs are taken over, and only the others are to
     expect(dispatched.sort()).toEqual(["ended", "failing"]);
     expect(discarded.sort()).toEqual(["archived", "failing", "unknown"]);
     expect(failures).toEqual(["failing"]);
-    expect((await storage.listAll()).some((record) => record.resumeOnStartup)).toBe(false);
+    expect((await readAllTestAgentRecords(storage)).some((record) => record.resumeOnStartup)).toBe(
+      false,
+    );
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -191,7 +194,9 @@ test("opt-out consumes pending recovery and excludes archived, private, owned an
     enabled = true;
     recovery.resumePending();
     expect(dispatched).toEqual([]);
-    expect((await storage.listAll()).every((record) => !record.resumeOnStartup)).toBe(true);
+    expect(
+      (await readAllTestAgentRecords(storage)).every((record) => !record.resumeOnStartup),
+    ).toBe(true);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -1076,10 +1081,12 @@ for (const seeder of ["setup", "shell", "setup-bom"] as const) {
         });
         await recovery.prepareStartup();
         recovery.resumePending();
-        for (const record of await copied.listAll())
+        for (const record of await readAllTestAgentRecords(copied))
           await recovery.waitForResume(record.id, new AbortController().signal);
         expect(dispatched).toEqual([]);
-        expect((await copied.listAll()).map((r) => [r.lastStatus, r.resumeOnStartup])).toEqual([
+        expect(
+          (await readAllTestAgentRecords(copied)).map((r) => [r.lastStatus, r.resumeOnStartup]),
+        ).toEqual([
           ["closed", false],
           ["closed", false],
           ["closed", false],

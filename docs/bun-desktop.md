@@ -25,7 +25,7 @@ Windows includes native ConPTY helpers; no Node or Bun installation is required.
 Native builds and CLI/daemon/PTY checks run on each target OS. Interactive macOS
 and Windows desktop workflows require manual validation on those systems.
 
-## Download and run — Linux
+## Download and run on Linux
 
 For a single-file desktop launcher, download the x86_64 `Paseo-Bun-*.AppImage`
 and its matching checksum from the release. Verify it with `sha256sum -c`, make

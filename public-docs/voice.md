@@ -64,7 +64,7 @@ These presets are available for one-click selection in **Settings → Voice**:
 
 ### Compute device and language
 
-Set `device` on a local STT site to `"auto"` (default — uses GPU when available on `transcribe-cpp`, otherwise CPU), `"gpu"`, or `"cpu"`. `sherpa-onnx` models always run on CPU. Override via `PASEO_DICTATION_LOCAL_STT_DEVICE` or `PASEO_VOICE_LOCAL_STT_DEVICE`.
+Set `device` on a local STT site to `"auto"` (default, using GPU when available on `transcribe-cpp` and CPU otherwise), `"gpu"`, or `"cpu"`. `sherpa-onnx` models always run on CPU. Override via `PASEO_DICTATION_LOCAL_STT_DEVICE` or `PASEO_VOICE_LOCAL_STT_DEVICE`.
 
 The `language` field is passed to speech-to-text sessions for both providers. Local recognizers currently detect the spoken language themselves, so setting `language` does not expand a model's supported languages. Leave `features.dictation.stt.language` unset for automatic detection. When `features.voiceMode.stt.language` is omitted, Paseo uses the dictation language before falling back to `en`.
 

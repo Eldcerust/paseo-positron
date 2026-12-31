@@ -169,6 +169,8 @@ export interface AgentSubscriptions {
   awaitedCount(agentId: string): number;
   /** Number of distinct local active subscribed targets awaited by `agentId` (excludes remote hops). */
   localAwaitedCount(agentId: string): number;
+  /** Subscriber agent IDs currently awaiting at least one active target (`awaitedCount > 0`). */
+  listAwaitedAgentIds(): string[];
   /** Called with `subscriberAgentId` whenever its `awaitedCount` changes. */
   onAwaitedChange(listener: (subscriberAgentId: string) => void): () => void;
   /** True while `agentId` awaits active targets, is registering, recovering, or receiving delivery. */
@@ -311,10 +313,14 @@ export function createAgentSubscriptions(deps: AgentSubscriptionsDependencies): 
    * Cycle-safe graph reachability: true iff `watch`'s target can reach real root work without
    * traversing any agent already in `visited`.
    */
-  function canWatchReachWork(watch: Watch, visited: Set<string>, localOnly = false): boolean {
+  function canWatchReachWork(
+    watch: Watch,
+    visited: Set<string>,
+    options?: { localOnly?: boolean; outgoing?: ReadonlyMap<string, readonly Watch[]> },
+  ): boolean {
     const { targetAgentId, targetServerId } = watch.record;
     if (targetServerId !== null) {
-      if (localOnly) return false;
+      if (options?.localOnly) return false;
       if (watch.awaitingInitialRun) return true;
       return watch.remoteActive || watch.activeDeliveries > 0;
     }
@@ -324,8 +330,11 @@ export function createAgentSubscriptions(deps: AgentSubscriptionsDependencies): 
     if (deps.hasLocalRootWork(targetAgentId, visited)) return true;
     visited.add(targetAgentId);
     try {
-      for (const childWatch of outgoingWatches(targetAgentId)) {
-        if (canWatchReachWork(childWatch, visited, localOnly)) return true;
+      const children = options?.outgoing
+        ? (options.outgoing.get(targetAgentId) ?? [])
+        : outgoingWatches(targetAgentId);
+      for (const childWatch of children) {
+        if (canWatchReachWork(childWatch, visited, options)) return true;
       }
       return false;
     } finally {
@@ -353,11 +362,28 @@ export function createAgentSubscriptions(deps: AgentSubscriptionsDependencies): 
     const visited = new Set<string>([agentId]);
     for (const watch of outgoing) {
       if (watch.record.targetServerId !== null) continue;
-      if (canWatchReachWork(watch, visited, true)) {
+      if (canWatchReachWork(watch, visited, { localOnly: true })) {
         activeTargets.add(watch.record.targetAgentId);
       }
     }
     return activeTargets.size;
+  }
+
+  function listAwaitedAgentIds(): string[] {
+    const outgoing = new Map<string, Watch[]>();
+    for (const watch of watches.values()) {
+      const list = outgoing.get(watch.record.subscriberAgentId);
+      if (list) list.push(watch);
+      else outgoing.set(watch.record.subscriberAgentId, [watch]);
+    }
+    const busy: string[] = [];
+    for (const [subscriberId, subscriberWatches] of outgoing) {
+      const visited = new Set<string>([subscriberId]);
+      if (subscriberWatches.some((watch) => canWatchReachWork(watch, visited, { outgoing }))) {
+        busy.push(subscriberId);
+      }
+    }
+    return busy;
   }
 
   function emitAwaitedChange(subscriberAgentId: string): void {
@@ -1346,6 +1372,7 @@ export function createAgentSubscriptions(deps: AgentSubscriptionsDependencies): 
 
     awaitedCount,
     localAwaitedCount,
+    listAwaitedAgentIds,
 
     onAwaitedChange(listener) {
       awaitedListeners.add(listener);

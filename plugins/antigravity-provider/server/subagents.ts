@@ -370,7 +370,9 @@ class AntigravitySubagentObserver implements AcpSessionObserver {
     }
     if (this.baseline) {
       await this.baseline;
-      await this.enqueue(() => this.reconcileSwarmDiskState({ emit: true, onlyLive: true }));
+      await this.enqueue(async () => {
+        await this.reconcileSwarmDiskState({ emit: true, onlyLive: true });
+      });
       this.syncPollingTimer();
     }
   }
