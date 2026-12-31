@@ -1,4 +1,6 @@
 import { setImmediate as yieldToEventLoop } from "node:timers/promises";
+import { Worker } from "node:worker_threads";
+import pLimit from "p-limit";
 import type { PhotonImage } from "@silvia-odwyer/photon-node";
 import type { Logger } from "pino";
 import { applyExifOrientation } from "./exif-orientation.js";
@@ -170,9 +172,8 @@ function clampToBudget(options: {
   decoded: PhotonImage;
   target: [number, number];
   maxBytes: number;
-  logger?: Logger;
 }): Clamped {
-  const { photon, decoded, maxBytes, logger } = options;
+  const { photon, decoded, maxBytes } = options;
   let [targetWidth, targetHeight] = options.target;
   let smallest: Clamped | undefined;
   let source = decoded;
@@ -208,12 +209,7 @@ function clampToBudget(options: {
       source.free();
     }
   }
-  const result = smallest!;
-  logger?.warn(
-    { bytes: result.bytes.byteLength, maxBytes },
-    "Image stays over the byte budget at the minimum size, sending it anyway",
-  );
-  return result;
+  return smallest!;
 }
 
 function decodePhotonImage(photon: Photon, input: Buffer, mimeType: string): PhotonImage {
@@ -232,16 +228,17 @@ function decodePhotonImage(photon: Photon, input: Buffer, mimeType: string): Pho
   }
 }
 
-function decodeAndClamp(options: {
-  photon: Photon;
+export interface ResizeJob {
   input: Buffer;
   dimensions: ImageDimensions;
   mimeType: string;
   maxDimension: number;
   maxBytes: number;
-  logger?: Logger;
-}): Clamped {
-  const { photon, input } = options;
+}
+
+export async function decodeAndClamp(options: ResizeJob): Promise<Clamped> {
+  const photon = await loadPhoton();
+  const { input } = options;
   let decoded: PhotonImage | undefined;
   try {
     const raw = decodePhotonImage(photon, input, options.mimeType);
@@ -254,7 +251,6 @@ function decodeAndClamp(options: {
       decoded,
       target: fitWithin(decoded.get_width(), decoded.get_height(), options.maxDimension),
       maxBytes: options.maxBytes,
-      logger: options.logger,
     });
   } catch (error) {
     throw new ImageDecodeError({
@@ -265,6 +261,42 @@ function decodeAndClamp(options: {
   } finally {
     decoded?.free();
   }
+}
+
+// Photon frees its images but keeps its peak WASM memory for the module's lifetime.
+// Release that heap on worker exit and avoid simultaneous large decodes.
+const resizeLimit = pLimit(1);
+
+function resizeInWorker(job: ResizeJob): Promise<Clamped> {
+  return resizeLimit(
+    () =>
+      new Promise<Clamped>((resolve, reject) => {
+        const worker = new Worker(new URL("./image-resize-worker.js", import.meta.url), {
+          workerData: job,
+        });
+        let result: Clamped | undefined;
+        let failure: Error | undefined;
+        worker.once("message", (value: Clamped) => {
+          result = value;
+        });
+        worker.once("error", (error) => {
+          failure = error;
+        });
+        worker.once("exit", (code) => {
+          if (code === 0 && result && !failure) {
+            resolve(result);
+            return;
+          }
+          reject(
+            new ImageDecodeError({
+              mimeType: job.mimeType,
+              dimensions: job.dimensions,
+              cause: failure ?? new Error(`Image worker exited without a result (code ${code})`),
+            }),
+          );
+        });
+      }),
+  );
 }
 
 function assertPassthroughWithinLimits(params: {
@@ -354,16 +386,14 @@ export async function preprocessImage(options: PreprocessImageOptions): Promise<
     return withCorrectedMimeType(image, sniffedMimeType);
   }
 
-  const photon = await loadPhoton();
-  const clamped = decodeAndClamp({
-    photon,
-    input,
-    dimensions,
-    mimeType: effectiveMimeType,
-    maxDimension,
-    maxBytes,
-    logger,
-  });
+  const job = { input, dimensions, mimeType: effectiveMimeType, maxDimension, maxBytes };
+  const clamped = process.versions.bun ? await resizeInWorker(job) : await decodeAndClamp(job);
+  if (base64Length(clamped.bytes.byteLength) > maxBytes) {
+    logger?.warn(
+      { bytes: clamped.bytes.byteLength, maxBytes },
+      "Image stays over the byte budget at the minimum size, sending it anyway",
+    );
+  }
 
   logger?.info(
     {
