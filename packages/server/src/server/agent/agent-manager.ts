@@ -7755,6 +7755,7 @@ export class AgentManager {
         ? { status: "refused" }
         : { status: "not_running" };
     }
+    const startedAt = performance.now();
     if (cause === "stop") {
       for (const listener of this.stopListeners) listener(agentId);
       if (stopEntry && typeof agent.session.forceInterrupt === "function") {
@@ -7765,15 +7766,34 @@ export class AgentManager {
       }
     }
 
+    const interruptStartedAt = performance.now();
     const interruptAcknowledged = await this.interruptSession({
       session: agent.session,
       agentId,
       stopEntry,
     });
+    const interruptFinishedAt = performance.now();
     const settlement = await this.waitWithTimeout({
       operation: run.settledPromise,
       timeoutMs: Math.min(INTERRUPT_SETTLEMENT_TIMEOUT_MS, this.rescueTimeouts.interruptSessionMs),
     });
+
+    const finishedAt = performance.now();
+    if (finishedAt - startedAt >= 100) {
+      this.logger.info(
+        {
+          agentId,
+          provider: agent.provider,
+          cause,
+          interruptAcknowledged,
+          settlement,
+          stopListenersMs: Math.round(interruptStartedAt - startedAt),
+          interruptMs: Math.round(interruptFinishedAt - interruptStartedAt),
+          settlementMs: Math.round(finishedAt - interruptFinishedAt),
+        },
+        "agent.manager.slow_cancellation",
+      );
+    }
 
     if (!interruptAcknowledged) {
       if (settlement === "timed_out" && cause === "stop") {

@@ -144,7 +144,7 @@ describe("AgentStreamCoalescer", () => {
     expect(coalescer.handle("agent-1", assistant("lo"))).toBe(true);
 
     expect(flushes).toEqual([]);
-    await vi.advanceTimersByTimeAsync(59);
+    await vi.advanceTimersByTimeAsync(AGENT_STREAM_COALESCE_DEFAULT_WINDOW_MS - 1);
     expect(flushes).toEqual([]);
 
     await vi.advanceTimersByTimeAsync(1);
@@ -155,6 +155,17 @@ describe("AgentStreamCoalescer", () => {
         provider: "codex",
       },
     ]);
+  });
+
+  test("a late chunk waits only until the next flush boundary", async () => {
+    const { coalescer, flushes } = createHarness(60);
+    primeLeadingEdge(coalescer, flushes);
+    await vi.advanceTimersByTimeAsync(55);
+    coalescer.handle("agent-1", assistant("late"));
+    await vi.advanceTimersByTimeAsync(4);
+    expect(flushes).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(flushes.map(({ item }) => item)).toEqual([{ type: "assistant_message", text: "late" }]);
   });
 
   test("leads again after an idle window", async () => {
@@ -175,7 +186,7 @@ describe("AgentStreamCoalescer", () => {
   test("uses constructor windowMs instead of a hard-coded value", async () => {
     const { coalescer, flushes } = createHarness(10);
 
-    expect(AGENT_STREAM_COALESCE_DEFAULT_WINDOW_MS).toBe(60);
+    expect(AGENT_STREAM_COALESCE_DEFAULT_WINDOW_MS).toBe(32);
     primeLeadingEdge(coalescer, flushes);
     expect(coalescer.handle("agent-1", assistant("fast"))).toBe(true);
 

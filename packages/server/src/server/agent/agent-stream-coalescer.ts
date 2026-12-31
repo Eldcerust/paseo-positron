@@ -1,7 +1,7 @@
 import type { AgentProvider, AgentStreamEvent, AgentTimelineItem } from "./agent-sdk-types.js";
 import { mergeToolCallItems } from "./timeline-projection.js";
 
-export const AGENT_STREAM_COALESCE_DEFAULT_WINDOW_MS = 60;
+export const AGENT_STREAM_COALESCE_DEFAULT_WINDOW_MS = 32;
 
 type CoalescableTextKind = "assistant_message" | "reasoning";
 type CoalescableTimelineKind = CoalescableTextKind | "tool_call";
@@ -132,7 +132,8 @@ export class AgentStreamCoalescer {
         this.flushBuffer(agentId);
         return true;
       }
-      this.scheduleFlush(buffer);
+      // Measure from the previous flush, even when the next chunk arrives late.
+      this.scheduleFlush(buffer, this.windowMs - Math.max(0, elapsed));
     }
 
     return true;
@@ -215,10 +216,10 @@ export class AgentStreamCoalescer {
     buffer.entries.push(entry);
   }
 
-  private scheduleFlush(buffer: PendingAgentStreamBuffer): void {
+  private scheduleFlush(buffer: PendingAgentStreamBuffer, delayMs: number): void {
     const timer = this.timers.setTimeout(() => {
       this.flushBuffer(buffer.agentId, buffer);
-    }, this.windowMs);
+    }, delayMs);
     timer.unref?.();
     buffer.timer = timer;
   }
