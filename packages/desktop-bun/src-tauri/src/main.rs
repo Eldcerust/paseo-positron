@@ -210,7 +210,17 @@ fn main() {
         return;
     }
     #[cfg(target_os = "linux")]
+    let inherited_ftl = std::env::var_os("JSC_useFTLJIT").is_some();
+    #[cfg(target_os = "linux")]
     {
+        // WebKitGTK 2.54.5 can abort in B3/Air on a JIT worker during startup.
+        // Keep baseline and DFG enabled. Respect an explicit launcher override.
+        if !inherited_ftl {
+            std::env::set_var("JSC_useFTLJIT", "false");
+            desktop_log::record("renderer FTL disabled");
+        } else {
+            desktop_log::record("renderer FTL externally configured");
+        }
         glib::set_prgname(Some("sh.paseo.bun"));
         glib::set_application_name("Paseo Bun");
     }
@@ -253,6 +263,10 @@ fn main() {
                 #[cfg(target_os = "linux")]
                 {
                     use std::os::unix::process::CommandExt;
+                    // Keep the WebKit workaround out of the Bun UI host.
+                    if !inherited_ftl {
+                        command.env_remove("JSC_useFTLJIT");
+                    }
                     let parent = std::process::id() as libc::pid_t;
                     // An abruptly terminated window must not leave its UI host running.
                     unsafe {
