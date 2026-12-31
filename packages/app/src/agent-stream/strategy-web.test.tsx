@@ -1173,6 +1173,19 @@ describe("createWebStreamStrategy", () => {
       scrollContainer.dispatchEvent(new WheelEvent("wheel", { deltaY: -30 }));
     });
     scrollContainer.scrollTop = 20;
+    // A streaming commit can run before WebKit delivers the scroll event.
+    act(() => {
+      root?.render(
+        strategy.render({
+          ...renderInput,
+          segments: { ...renderInput.segments, liveHead: [userMessage(3)] },
+          boundary: { ...renderInput.boundary, hasLiveHead: true },
+          isAuthoritativeHistoryReady: true,
+        }),
+      );
+    });
+    expect(scrollTo).not.toHaveBeenCalled();
+
     act(() => {
       scrollContainer.dispatchEvent(new Event("scroll"));
     });

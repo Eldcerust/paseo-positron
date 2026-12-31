@@ -1455,7 +1455,11 @@ function WebStreamViewport(props: StreamRenderInput & { isMobileBreakpoint: bool
 
     const markUpwardViewportInput = () => {
       markUpwardInputEvidence();
-      if (scrollContainer.scrollTop <= USER_SCROLL_DELTA_EPSILON) {
+      // A streaming layout or ResizeObserver can pin the tail before WebKit
+      // delivers the scroll event. Release the pin on input while we can scroll.
+      if (followOutputRef.current && scrollContainer.scrollHeight > scrollContainer.clientHeight) {
+        stopFollowingOutputFromUserIntent();
+      } else if (scrollContainer.scrollTop <= USER_SCROLL_DELTA_EPSILON) {
         rearmHistoryStartFromUserIntent();
       }
     };
@@ -1593,6 +1597,7 @@ function WebStreamViewport(props: StreamRenderInput & { isMobileBreakpoint: bool
     isActive,
     markUpwardInputEvidence,
     rearmHistoryStartFromUserIntent,
+    stopFollowingOutputFromUserIntent,
   ]);
 
   useEffect(() => {
