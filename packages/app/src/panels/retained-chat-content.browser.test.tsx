@@ -14,7 +14,7 @@ import { useSessionStore } from "@/stores/session-store";
 import type { StreamItem } from "@/types/stream";
 import type { Root } from "react-dom/client";
 import { createRegistriesRoot } from "@/core-actions/testing";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import { PortalProvider } from "@gorhom/portal";
 import { RetainedPanelActivity, useRetainedPanelActive } from "@/components/retained-panel";
@@ -30,6 +30,7 @@ import {
 } from "@/components/ui/hover-card";
 import { RetainedChatContent as NativeChat } from "./retained-chat-content.native";
 import { RetainedChatContent as WebChat } from "./retained-chat-content.web";
+import { createPaneFocusContextValue, PaneFocusProvider } from "./pane-context";
 import { useMountedTabs } from "@/screens/workspace/use-mounted-tabs";
 
 import {
@@ -133,6 +134,53 @@ for (const [runtime, Chat] of [
     expect(mounts).toBe(runtime === "native" ? 1 : 2);
   });
 }
+
+it("keeps layout effects attached across quick tab switches in the focused workspace", () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  let mounts = 0;
+  function Chat() {
+    const active = useRetainedPanelActive();
+    useLayoutEffect(() => {
+      mounts++;
+    }, []);
+    return <span>{active ? "visible" : "hidden"}</span>;
+  }
+  const show = (active: boolean, isWorkspaceFocused = true) => {
+    const focus = createPaneFocusContextValue({ isWorkspaceFocused, isPaneFocused: active });
+    act(() =>
+      root.render(
+        <PaneFocusProvider value={focus}>
+          <RetainedPanelActivity active={active}>
+            <WebChat>
+              <Chat />
+            </WebChat>
+          </RetainedPanelActivity>
+        </PaneFocusProvider>,
+      ),
+    );
+  };
+  try {
+    show(true);
+    show(false);
+    expect(container.textContent).toBe("hidden");
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    show(true);
+    expect(mounts).toBe(1);
+    show(false);
+    act(() => {
+      vi.advanceTimersByTime(1500);
+    });
+    show(true);
+    expect(mounts).toBe(2);
+    show(false, false);
+    show(true);
+    expect(mounts).toBe(3);
+  } finally {
+    vi.useRealTimers();
+  }
+});
 
 it("retains modified panels beyond the LRU cap and evicts them normally after save", () => {
   let mounted: readonly string[] = [];
