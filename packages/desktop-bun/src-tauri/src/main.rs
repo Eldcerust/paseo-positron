@@ -210,9 +210,17 @@ fn main() {
         return;
     }
     #[cfg(target_os = "linux")]
+    let inherited_compositing = std::env::var_os("WEBKIT_DISABLE_COMPOSITING_MODE").is_some();
+    #[cfg(target_os = "linux")]
     let inherited_ftl = std::env::var_os("JSC_useFTLJIT").is_some();
     #[cfg(target_os = "linux")]
     {
+        // WebKitGTK 2.54.6 can hang between LayerTreeHost::attachLayer and
+        // CoordinatedSceneState::flushPendingState during threaded scrolling.
+        if !inherited_compositing {
+            std::env::set_var("WEBKIT_DISABLE_COMPOSITING_MODE", "1");
+            desktop_log::record("renderer accelerated compositing disabled");
+        }
         // WebKitGTK 2.54.5 can abort in B3/Air on a JIT worker during startup.
         // Keep baseline and DFG enabled. Respect an explicit launcher override.
         if !inherited_ftl {
@@ -264,6 +272,9 @@ fn main() {
                 {
                     use std::os::unix::process::CommandExt;
                     // Keep the WebKit workaround out of the Bun UI host.
+                    if !inherited_compositing {
+                        command.env_remove("WEBKIT_DISABLE_COMPOSITING_MODE");
+                    }
                     if !inherited_ftl {
                         command.env_remove("JSC_useFTLJIT");
                     }
