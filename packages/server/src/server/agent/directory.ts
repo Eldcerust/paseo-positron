@@ -171,6 +171,11 @@ export interface QueryAgentHistoryInput extends Omit<QueryAgentsInput, "order"> 
   historySearch?: string;
 }
 
+export interface QueryAgentHistoryInput extends Omit<QueryAgentsInput, "order"> {
+  /** Typo-tolerant history search matching title + workspace/branch/project names. */
+  historySearch?: string;
+}
+
 export interface QueryAgentsEntry {
   agent: AgentSnapshotPayload;
   project: ProjectPlacementPayload | null;

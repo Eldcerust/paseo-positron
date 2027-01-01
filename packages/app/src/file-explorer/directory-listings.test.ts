@@ -82,6 +82,7 @@ function deferred<T>() {
 
 function explorer(directories = new Map([[".", directory(".", ["docs"])]])) {
   const updates: AgentFileExplorerState[] = [];
+  const onMissingDirectories = vi.fn();
   let state: AgentFileExplorerState = {
     listingGeneration: 0,
     directories,
@@ -100,6 +101,7 @@ function explorer(directories = new Map([[".", directory(".", ["docs"])]])) {
   };
   return {
     updates,
+    onMissingDirectories,
     state: () => state,
     load: (path: string, result: Promise<ExplorerDirectory>) =>
       loadExplorerDirectory({
@@ -118,6 +120,7 @@ function explorer(directories = new Map([[".", directory(".", ["docs"])]])) {
       reloadExplorerDirectoryBatch({
         paths,
         listDirectory,
+        onMissingDirectories,
         updateState,
         getState: () => state,
         fallbackError: "Directory listing failed",
@@ -163,6 +166,18 @@ describe("directory listings across Refresh", () => {
     docs.resolve(directory("docs", []));
     await expand;
     expect(model.state().isLoading).toBe(false);
+  });
+
+  it("evicts a missing folder on Refresh without masking a sibling's access error", async () => {
+    const model = explorer();
+    await model.load("docs", Promise.resolve(directory("docs", ["guide.md"])));
+    await model.reload(["docs", "private"], async (path) => {
+      throw new Error(path === "docs" ? "ENOENT: no such file or directory" : "EACCES: denied");
+    });
+
+    expect(model.state().directories.has("docs")).toBe(false);
+    expect(model.onMissingDirectories).toHaveBeenCalledWith(new Set(["docs"]));
+    expect(model.state().lastError).toBe("EACCES: denied");
   });
 
   it("keeps an expansion error when a late refresh batch publishes", async () => {

@@ -7,19 +7,16 @@ export interface RgbColor {
 }
 
 export type TerminalColorScheme = "dark" | "light";
-export type TerminalOscColorCode = 10 | 11 | 12;
 
 export interface ResolvedTerminalPalette {
   readonly foreground: RgbColor;
   readonly background: RgbColor;
   readonly cursor: RgbColor;
-  readonly oscResponses: ReadonlyMap<TerminalOscColorCode, string>;
   readonly colorScheme: TerminalColorScheme;
-  readonly colorFgBg: "15;0" | "0;15";
 }
 
-const DEFAULT_TERMINAL_BACKGROUND: RgbColor = { red: 0x0b, green: 0x0b, blue: 0x0b };
-const DEFAULT_TERMINAL_FOREGROUND: RgbColor = { red: 0xe6, green: 0xe6, blue: 0xe6 };
+// Backdrop used only when compositing a translucent background color (OSC RGB replies cannot carry alpha).
+const TRANSLUCENT_BACKGROUND_BACKDROP: RgbColor = { red: 0x0b, green: 0x0b, blue: 0x0b };
 
 function parseHexColor(value: string | undefined): { color: RgbColor; alpha: number } | undefined {
   const hex = value?.trim().replace(/^#/, "").toLowerCase();
@@ -73,7 +70,7 @@ function resolveColor(
   return parsed ? compositeColor(parsed, background) : fallback;
 }
 
-function toOscColor(color: RgbColor): string {
+export function toOscColor(color: RgbColor): string {
   const channel = (value: number): string => value.toString(16).padStart(2, "0").repeat(2);
   return `rgb:${channel(color.red)}/${channel(color.green)}/${channel(color.blue)}`;
 }
@@ -91,22 +88,23 @@ function rgbEquals(left: RgbColor, right: RgbColor): boolean {
 
 export function resolveTerminalPalette(
   defaultColors?: TerminalDefaultColors,
-): ResolvedTerminalPalette {
-  // OSC RGB responses cannot carry alpha. xterm blends the foreground and cursor over the
-  // terminal background; use the existing dark fallback as the backdrop for a translucent
-  // background because the protocol does not carry another compositing surface.
-  const background = resolveColor(
-    defaultColors?.background,
-    DEFAULT_TERMINAL_BACKGROUND,
-    DEFAULT_TERMINAL_BACKGROUND,
-  );
-  const foreground = resolveColor(
-    defaultColors?.foreground,
-    DEFAULT_TERMINAL_FOREGROUND,
-    background,
-  );
+): ResolvedTerminalPalette | undefined {
+  if (!defaultColors) {
+    return undefined;
+  }
+  const parsedBackground = parseHexColor(defaultColors.background);
+  const parsedForeground = parseHexColor(defaultColors.foreground);
+  if (!parsedBackground || !parsedForeground) {
+    return undefined;
+  }
+
+  // OSC RGB responses cannot carry alpha. Blend foreground and cursor over the terminal
+  // background; use a dark backdrop for a translucent background because the protocol does not
+  // carry another compositing surface.
+  const background = compositeColor(parsedBackground, TRANSLUCENT_BACKGROUND_BACKDROP);
+  const foreground = compositeColor(parsedForeground, background);
   const cursor = resolveColor(
-    defaultColors?.cursor ?? defaultColors?.foreground,
+    defaultColors.cursor ?? defaultColors.foreground,
     foreground,
     background,
   );
@@ -116,20 +114,20 @@ export function resolveTerminalPalette(
     foreground,
     background,
     cursor,
-    oscResponses: new Map<TerminalOscColorCode, string>([
-      [10, toOscColor(foreground)],
-      [11, toOscColor(background)],
-      [12, toOscColor(cursor)],
-    ]),
     colorScheme,
-    colorFgBg: colorScheme === "light" ? "0;15" : "15;0",
   };
 }
 
 export function terminalPalettesEqual(
-  left: ResolvedTerminalPalette,
-  right: ResolvedTerminalPalette,
+  left: ResolvedTerminalPalette | undefined,
+  right: ResolvedTerminalPalette | undefined,
 ): boolean {
+  if (left === right) {
+    return true;
+  }
+  if (!left || !right) {
+    return false;
+  }
   return (
     rgbEquals(left.foreground, right.foreground) &&
     rgbEquals(left.background, right.background) &&
@@ -150,11 +148,11 @@ export function formatColorSchemeModeReport(enabled: boolean): string {
  * or undefined when nothing is owed. Both VT engines report through this.
  */
 export function formatColorSchemeChangeReport(input: {
-  previous: ResolvedTerminalPalette;
+  previous: ResolvedTerminalPalette | undefined;
   next: ResolvedTerminalPalette;
   reportingEnabled: boolean;
 }): string | undefined {
-  if (!input.reportingEnabled || input.next.colorScheme === input.previous.colorScheme) {
+  if (!input.reportingEnabled || input.next.colorScheme === input.previous?.colorScheme) {
     return undefined;
   }
   return formatColorSchemeReport(input.next.colorScheme);

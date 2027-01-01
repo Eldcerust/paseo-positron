@@ -27,7 +27,10 @@ if (!daemonUrl) {
     home,
     command: process.execPath,
     args: [path.join(root, "packages/server/dist/scripts/supervisor-entrypoint.js")],
-    env: process.env,
+    env:
+      globalThis.paseoAot && !process.env.PASEO_CLI?.trim()
+        ? { ...process.env, PASEO_CLI: process.execPath }
+        : process.env,
     mode: "managed",
     timeoutMs: 90_000,
   });

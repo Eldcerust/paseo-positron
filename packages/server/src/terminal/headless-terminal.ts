@@ -15,6 +15,7 @@ import type { TerminalReplayOptions } from "./terminal-replay.js";
 import { createTerminalSerializer } from "./terminal-serializer.js";
 import {
   formatColorSchemeChangeReport,
+  toOscColor,
   formatColorSchemeModeReport,
   formatColorSchemeReport,
   type ResolvedTerminalPalette,
@@ -22,7 +23,26 @@ import {
 
 const DEC_COLOR_SCHEME_REPORTING_MODE = 2031;
 const DEFAULT_SCROLLBACK_LINES = 10_000;
-const OSC_COMMAND_FINISHED_PREFIX = "633;";
+const OSC_633_PREFIX = "633;";
+const OSC_633_PROMPT_START = "A";
+
+export type TerminalProgramStatusState =
+  | "idle"
+  | "working"
+  | "done"
+  | "blocked"
+  | "error"
+  | "clear";
+
+export interface TerminalProgramStatus {
+  readonly id: string;
+  readonly state: TerminalProgramStatusState;
+}
+
+const CLEARED_PROGRAM_STATUS: TerminalProgramStatus = {
+  id: "",
+  state: "clear",
+};
 
 export type TerminalVtEngine = "ghostty" | "xterm";
 
@@ -84,6 +104,10 @@ export interface HeadlessTerminalCallbacks {
   onTitleChange(title: string): void;
   /** Fired on OSC 633;D[;exitCode] command completion. */
   onCommandFinished(info: TerminalCommandFinishedInfo): void;
+  /** Fired on OSC 633;A shell prompt start. */
+  onPromptStart?(): void;
+  /** Fired on OSC 7501 Program Status Protocol reports (and `clear` on reset / recovery). */
+  onProgramStatus?(status: TerminalProgramStatus): void;
 }
 
 export interface HeadlessTerminalOptions {
@@ -95,7 +119,7 @@ export interface HeadlessTerminalOptions {
   scrollbackMaxBytes?: number;
   /** Whether growing the screen reveals history. False on Windows ConPTY. The xterm engine always does. */
   resizePullScrollback?: boolean;
-  palette: ResolvedTerminalPalette;
+  palette?: ResolvedTerminalPalette;
   /** Which engine to build. Defaults to `resolveTerminalVtEngine()` of this process. */
   engine?: TerminalVtEngine;
   callbacks: HeadlessTerminalCallbacks;
@@ -203,7 +227,7 @@ export async function createHeadlessTerminalEmulator(
  * the program when that program asked for color scheme updates (DEC mode 2031); each engine
  * supplies whether it did.
  */
-function createPaletteState(initial: ResolvedTerminalPalette) {
+function createPaletteState(initial?: ResolvedTerminalPalette) {
   let current = initial;
   return {
     get current() {
@@ -270,22 +294,28 @@ function createGhosttyEmulator(
         }
       },
       onTitleChange: (title) => callbacks.onTitleChange(title),
+      onProgramStatus: (status) =>
+        callbacks.onProgramStatus?.({ id: status.id, state: status.state }),
       onUnknownOsc: (content) => {
         // OSC 633 is not an OSC libghostty-vt implements, so it arrives here.
-        if (!content.startsWith(OSC_COMMAND_FINISHED_PREFIX)) {
+        if (!content.startsWith(OSC_633_PREFIX)) {
           return;
         }
-        const commandFinished = parseCommandFinishedOsc(
-          content.slice(OSC_COMMAND_FINISHED_PREFIX.length),
-        );
+        const payload = content.slice(OSC_633_PREFIX.length);
+        if (payload === OSC_633_PROMPT_START) {
+          callbacks.onPromptStart?.();
+          return;
+        }
+        const commandFinished = parseCommandFinishedOsc(payload);
         if (commandFinished) {
           callbacks.onCommandFinished(commandFinished);
         }
       },
       onRecovered: (error) => {
-        // The fresh screen reports no input modes, so replay must not either.
+        // The fresh screen reports no input modes or program status, so clear both.
         inputModes.reset();
         recoveredDuringWrite = true;
+        callbacks.onProgramStatus?.(CLEARED_PROGRAM_STATUS);
         console.warn(
           `libghostty-vt trapped and its terminal was reset to an empty screen; other terminals are unaffected: ${error.message}`,
         );
@@ -418,7 +448,7 @@ function createXtermEmulator(options: HeadlessTerminalOptions): HeadlessTerminal
       callbacks.onWritePty(`\x1b[?${buffer.cursorY + 1};${buffer.cursorX + 1}R`);
       return true;
     }
-    if (params[0] === 996) {
+    if (params[0] === 996 && palette.current) {
       callbacks.onWritePty(formatColorSchemeReport(palette.current.colorScheme));
       return true;
     }
@@ -429,10 +459,13 @@ function createXtermEmulator(options: HeadlessTerminalOptions): HeadlessTerminal
       if (data.trim() !== "?") {
         return false;
       }
-      const response = palette.current.oscResponses.get(code);
-      if (!response) {
+      const colors = palette.current;
+      if (!colors) {
         return false;
       }
+      const response = toOscColor(
+        code === 10 ? colors.foreground : code === 11 ? colors.background : colors.cursor,
+      );
       callbacks.onWritePty(`\x1b]${code};${response}\x1b\\`);
       return true;
     });

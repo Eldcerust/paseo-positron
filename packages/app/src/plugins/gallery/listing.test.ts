@@ -68,8 +68,14 @@ describe("filterDirectory", () => {
     listing("acme/zeta", { installs: 5, updatedAt: "2026-03-01T00:00:00Z", categories: ["git"] }),
     listing("acme/alpha", { installs: 50, updatedAt: "2026-01-01T00:00:00Z" }),
     listing("other/beta", {
+      name: "Beta Review",
+      author: { github: "other", name: "Jane" },
+      description: "Inspect large videos and diffs",
       updatedAt: "2026-02-01T00:00:00Z",
-      translations: { fr: { name: "Bêta", description: "Revue de code" } },
+      translations: {
+        fr: { name: "Bêta", description: "Revue de code" },
+        ko: { name: "베타 도구", description: "코드와 영상 확인" },
+      },
     }),
   ]);
 

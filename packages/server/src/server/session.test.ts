@@ -7910,7 +7910,7 @@ describe("non-agent activeTurnBehavior queue in Session", () => {
           clearPendingPermissions: request.clearPendingPermissions,
           idleOnly: request.idleOnly,
         });
-        return "turn_started";
+        return { disposition: "turn_started", started: Promise.resolve() };
       },
       onError: (error) => {
         throw error;
@@ -7932,7 +7932,7 @@ describe("non-agent activeTurnBehavior queue in Session", () => {
                 config: { title: null },
               } as never)
             : undefined,
-        setTitle: async (id: string, title: string) => {
+        updateAgentMetadata: async (id: string, { title }: { title: string }) => {
           setTitles.push([id, title]);
         },
       },
@@ -8025,7 +8025,7 @@ describe("agent.queue RPCs and live updates in Session", () => {
         listeners.add(listener);
         return () => listeners.delete(listener);
       },
-      dispatch: async () => "turn_started",
+      dispatch: async () => ({ disposition: "turn_started", started: Promise.resolve() }),
       onError: (error) => {
         throw error;
       },
@@ -8206,7 +8206,7 @@ describe("agent.queue RPCs and live updates in Session", () => {
       paseoHome: receiptDir,
       isRunning: () => running,
       canSteer: () => true,
-      dispatch: () => inFlight.promise,
+      dispatch: async () => ({ disposition: await inFlight.promise, started: Promise.resolve() }),
       onError: (error) => {
         throw error;
       },
@@ -8219,7 +8219,7 @@ describe("agent.queue RPCs and live updates in Session", () => {
       paseoHome: receiptDir,
       agentManager: {
         waitForAgentClose: async () => undefined,
-        setTitle: async () => {},
+        updateAgentMetadata: async () => {},
         getAgent: (id: string) =>
           id === "agent-1"
             ? ({ id: "agent-1", status: "running", config: { title: "Agent 1" } } as never)
@@ -8332,7 +8332,7 @@ describe("agent.queue RPCs and live updates in Session", () => {
       canSteer: () => true,
       dispatch: async (request) => {
         dispatchedBehaviors.push(request.activeTurnBehavior);
-        return inFlight.promise;
+        return { disposition: await inFlight.promise, started: Promise.resolve() };
       },
       onError: (error) => {
         throw error;
@@ -8434,7 +8434,7 @@ describe("agent.queue RPCs and live updates in Session", () => {
       store: createMemoryAgentMessageQueueStore(),
       paseoHome: receiptDir,
       isRunning: () => true,
-      dispatch: async () => "turn_started",
+      dispatch: async () => ({ disposition: "turn_started", started: Promise.resolve() }),
       onError: (error) => {
         throw error;
       },
@@ -8883,7 +8883,7 @@ describe("session agent_update and agent_stream ordering", () => {
           activeTurnBehavior: request.activeTurnBehavior,
           idleOnly: request.idleOnly,
         });
-        return "steered";
+        return { disposition: "steered" };
       },
     });
 
@@ -8948,7 +8948,7 @@ describe("session agent_update and agent_stream ordering", () => {
         dispatchCount += 1;
         await gate.promise;
         if (!request.admit()) throw new Error("not admitted");
-        return "steered";
+        return { disposition: "steered" };
       },
     });
 

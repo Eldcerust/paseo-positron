@@ -1,7 +1,7 @@
 import { View } from "react-native";
 import { useTranslation } from "react-i18next";
 import { StyleSheet } from "react-native-unistyles";
-import { SettingsCard, SettingsRow } from "@/components/settings";
+import { SettingsCard, SettingsRow, SettingsSection } from "@/components/settings";
 import { Alert as InlineAlert } from "@/components/ui/alert";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { AccessSection } from "./access-section";
@@ -71,14 +71,14 @@ function McpServerSettingsContent({
   return (
     <View>
       {offline ? (
-        <View style={styles.offlineBanner}>
+        <SettingsSection>
           <InlineAlert
             size="sm"
             variant="warning"
             title={t("mcpServer.unavailable")}
             testID="mcp-server-offline"
           />
-        </View>
+        </SettingsSection>
       ) : null}
       <ServerSection model={model} status={status} signInSupported={view.signIn} />
       <UrlsSection serverId={serverId} model={model} status={status} />
@@ -96,9 +96,6 @@ const styles = StyleSheet.create((theme) => ({
   loading: {
     paddingVertical: theme.spacing[8],
     alignItems: "center",
-  },
-  offlineBanner: {
-    marginBottom: theme.spacing[4],
   },
   spinnerColor: {
     color: theme.colors.foregroundMuted,

@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type { AgentTimelinePromptIndexPayload } from "@getpaseo/client/internal/daemon-client";
-import { isWeb } from "@/constants/platform";
 import { useStableEvent } from "@/hooks/use-stable-event";
-import { getHostRuntimeStore } from "@/runtime/host-runtime";
+import {
+  getHostRuntimeStore,
+  useHostRuntimeClient,
+  useHostRuntimeIsConnected,
+} from "@/runtime/host-runtime";
 import { planTimelinePromptJump } from "@/timeline/timeline-sync-plan";
 import type { StreamItem } from "@/types/stream";
 import type { StreamViewportHandle } from "../strategy";
@@ -77,6 +80,9 @@ function usePromptIndex(
   enabled: boolean,
   latestPromptSeq: number,
 ) {
+  const client = useHostRuntimeClient(serverId);
+  const isConnected = useHostRuntimeIsConnected(serverId);
+  const indexedPromptSeqRef = useRef<number | null>(null);
   const [index, setIndex] = useState<AgentTimelinePromptIndexPayload | null>(null);
   const [page, setPage] = useState<PromptPage | null>(null);
   const [loadedPage, setLoadedPage] = useState<PromptPage | null>(null);
@@ -87,19 +93,26 @@ function usePromptIndex(
 
   useEffect(() => {
     setIndex(null);
+    indexedPromptSeqRef.current = null;
     setPage(null);
     setLoadedPage(null);
   }, [agentId, enabled, serverId, timelineEpoch]);
 
   // Only a timeline the daemon has served can be indexed. A draft's optimistic stream has no
-  // epoch, and its id names no agent the daemon knows.
+  // epoch, and its id names no agent the daemon knows. A cached timeline can be on screen while
+  // the host is away, so the request waits for the connection. A reconnect repeats only a request
+  // that never answered; prompts sent meanwhile arrive through the timeline and move the seq.
   useEffect(() => {
-    if (!isWeb || !enabled || timelineEpoch === null) {
+    if (!enabled || timelineEpoch === null) {
       setIndex(null);
       return;
     }
-    const client = getHostRuntimeStore().getClient(serverId);
-    if (!client) return;
+    if (
+      !client ||
+      !isConnected ||
+      (page === null && loadedPage === null && indexedPromptSeqRef.current === refreshSeq)
+    )
+      return;
     let active = true;
     const refresh = () => {
       const requestId = ++nextIndexRequestIdRef.current;
@@ -117,6 +130,7 @@ function usePromptIndex(
               setPage(null);
             } else {
               setIndex(payload);
+              indexedPromptSeqRef.current = refreshSeq;
               setLoadedPage(page);
             }
           }
@@ -132,7 +146,17 @@ function usePromptIndex(
     return () => {
       active = false;
     };
-  }, [agentId, enabled, serverId, timelineEpoch, refreshSeq, page, revertPage]);
+  }, [
+    agentId,
+    enabled,
+    serverId,
+    timelineEpoch,
+    refreshSeq,
+    page,
+    revertPage,
+    client,
+    isConnected,
+  ]);
 
   const canPage = index?.more !== undefined && prompts.length > 0;
   const hasOlder = canPage && (loadedPage?.direction === "after" || index?.more);
@@ -235,7 +259,7 @@ export function useChatOutline({
         revealLoadedMessage?.(target.id);
         return;
       }
-      viewportRef.current?.scrollToMessage?.(target.id);
+      viewportRef.current?.scrollToMessage(target.id);
       setPendingJump((current) => {
         if (current?.requestId !== pendingJump.requestId) return current;
         return { ...current, hasScrolled: true };
@@ -266,7 +290,7 @@ export function useChatOutline({
         setPendingJump({ requestId, seq, fetchSettled: true, hasScrolled: false });
         return;
       }
-      viewportRef.current?.scrollToMessage?.(loaded.id);
+      viewportRef.current?.scrollToMessage(loaded.id);
       return;
     }
     if (!index) return;

@@ -450,3 +450,13 @@ export function categoryLabel(index: PluginDirectory, slug: string): string {
   }
   return bySlug.get(slug) ?? slug;
 }
+export function matchesListingText(
+  listing: PluginListing,
+  language: string,
+  normalizedQuery: string,
+): boolean {
+  const localized = listingText(listing, language);
+  return [listing.name, listing.description, localized.name, localized.description].some((field) =>
+    field.toLowerCase().includes(normalizedQuery),
+  );
+}

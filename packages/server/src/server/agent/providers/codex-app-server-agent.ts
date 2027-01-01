@@ -1,3 +1,4 @@
+import { StreamRetryTracker, type StreamRetryTerminalOutcome } from "./stream-retry-status.js";
 import { codexUpdateEnv } from "./codex-update-home.js";
 import { readCodexModelPages } from "./codex-model-pages.js";
 import type { ProviderOptions } from "@getpaseo/protocol/agent-types";
@@ -209,7 +210,8 @@ function isArchivedCodexThreadResumeError(error: unknown, threadId: string): boo
 
 function isCodexAlreadyUnarchivedError(error: unknown, threadId: string): boolean {
   const message = error instanceof Error ? error.message : String(error);
-  return message.includes(`no archived rollout found for thread id ${threadId}`);
+  const expected = `no archived rollout found for thread id ${threadId}`;
+  return message === expected || message === `failed to unarchive thread: ${expected}`;
 }
 
 const TURN_START_TIMEOUT_MS = 90 * 1000;
@@ -1212,20 +1214,46 @@ const CodexModelListResponseSchema = z.object({
  * page and hands back a cursor for the rest. Follow that cursor until the
  * caller's window is full or Codex runs out of threads.
  */
+async function isCodexThreadActive(
+  client: Pick<CodexAppServerClientLike, "request">,
+  logger: Logger,
+  threadId: string,
+): Promise<boolean> {
+  // Bound the scan even when Codex ignores includedThreadIds.
+  const pageSize = 100;
+  const maxPages = 5;
+  const threads = await readCodexThreadWindow(client, logger, {
+    limit: pageSize * maxPages,
+    modelProviders: [],
+    lookup: { threadId, pageSize, maxPages },
+  });
+  return threads.has(threadId);
+}
+
 async function readCodexThreadWindow(
   client: Pick<CodexAppServerClientLike, "request">,
   logger: Logger,
-  window: { limit: number; cwd?: string; modelProviders?: string[] },
-): Promise<Array<Record<string, unknown>>> {
+  window: {
+    limit: number;
+    cwd?: string;
+    modelProviders?: string[];
+    lookup?: { threadId: string; pageSize: number; maxPages: number };
+  },
+): Promise<Map<unknown, Record<string, unknown>>> {
   // A thread updated while the scan is paging moves under `updated_at` order
   // and can come back on a later page, so identify each one and keep it once.
   // A row Codex sends without an id stands for itself.
   const threads = new Map<unknown, Record<string, unknown>>();
+  const { lookup } = window;
+  const isThread = (row: unknown): row is Record<string, unknown> =>
+    isRecord(row) && (!lookup || typeof row.id === "string");
+  const cursors = new Set<string>();
   let cursor: string | undefined;
   while (threads.size < window.limit) {
     const response = toObjectRecord(
       await client.request("thread/list", {
-        limit: window.limit - threads.size,
+        limit: lookup ? lookup.pageSize : window.limit - threads.size,
+        ...(lookup ? { archived: false, includedThreadIds: [lookup.threadId] } : {}),
         // Rank the window by last use. Codex pages by creation time by default,
         // which drops an old conversation that is still being worked in.
         // Older Codex builds ignore the unknown key and keep that order.
@@ -1235,7 +1263,7 @@ async function readCodexThreadWindow(
         ...(cursor ? { cursor } : {}),
       }),
     );
-    const page = Array.isArray(response?.data) ? response.data.filter(isRecord) : [];
+    const page = Array.isArray(response?.data) ? response.data.filter(isThread) : [];
     const sizeBeforePage = threads.size;
     for (const thread of page) {
       const identity = typeof thread.id === "string" ? thread.id : thread;
@@ -1243,6 +1271,11 @@ async function readCodexThreadWindow(
     }
     const nextCursor = typeof response?.nextCursor === "string" ? response.nextCursor : undefined;
     if (!nextCursor) break;
+    if (lookup) {
+      if (threads.has(lookup.threadId) || cursors.has(nextCursor)) break;
+      cursors.add(nextCursor);
+      if (cursors.size >= lookup.maxPages) break;
+    }
     if (threads.size === sizeBeforePage) {
       // Every page that continues the scan brings a thread the scan has not
       // seen, so the loop is bounded by the window. A page that brings none
@@ -1256,7 +1289,7 @@ async function readCodexThreadWindow(
     }
     cursor = nextCursor;
   }
-  return [...threads.values()];
+  return threads;
 }
 
 export function isCodexSubagentThread(thread: Record<string, unknown>): boolean {
@@ -1407,39 +1440,11 @@ export function mapCodexPlanToToolCall(params: {
   };
 }
 
-interface CodexStreamRetry {
-  callId: string;
-  message: string;
-  details: string | null;
-}
-
-type CodexStreamRetryOutcome =
-  | { status: "running" | "completed" | "canceled" }
-  | { status: "failed"; error: string };
-
-// Codex reports each model-stream reconnect as an `error` notification with `willRetry: true`.
-// One status line per reconnect run shows the latest attempt and settles when the turn moves on.
-function mapCodexStreamRetryToStatusLine(
-  retry: CodexStreamRetry,
-  outcome: CodexStreamRetryOutcome,
-): ToolCallTimelineItem {
-  const base = {
-    type: "tool_call" as const,
-    callId: retry.callId,
-    name: "codex_retry",
-    detail: {
-      type: "plain_text" as const,
-      label: outcome.status === "completed" ? "Reconnected" : retry.message,
-      ...(retry.details ? { text: retry.details } : {}),
-      icon: "sparkles" as const,
-    },
-    metadata: { synthetic: true, source: "codex_stream_retry" },
-  };
-  if (outcome.status === "failed") {
-    return { ...base, status: "failed", error: outcome.error };
-  }
-  return { ...base, status: outcome.status, error: null };
-}
+const CODEX_STREAM_RETRY_IDENTITY = {
+  name: "codex_retry",
+  source: "codex_stream_retry",
+  callIdPrefix: "codex-retry",
+} as const;
 
 function buildPlanPermissionActions(options?: {
   includeResumeAction?: boolean;
@@ -2175,7 +2180,9 @@ function readCollabReceiverThreadIds(record: Record<string, unknown>): string[] 
   return ids;
 }
 
-function normalizeCollabControlTool(tool: unknown): "spawnAgent" | "sendInput" | "wait" | "closeAgent" | "resumeAgent" | undefined {
+function normalizeCollabControlTool(
+  tool: unknown,
+): "spawnAgent" | "sendInput" | "wait" | "closeAgent" | "resumeAgent" | undefined {
   switch (typeof tool === "string" ? tool.trim() : "") {
     case "spawnAgent":
     case "spawn_agent":
@@ -4900,6 +4907,9 @@ export class CodexAppServerAgentSession implements AgentSession {
   // Codex writes a new thread's rollout at its first turn. Until then the thread exists only
   // in this app-server, so no other app-server can resume it and it is not reported.
   private savedThreadId: string | null = null;
+  // The thread the current connection started, resumed, or forked. Codex sends a thread's
+  // events only to those connections, even when another one already loaded the thread.
+  private attachedThreadId: string | null = null;
   private acceptedTurnId: string | null = null;
   private currentTurnId: string | null = null;
   private turnPromptOutcome: "unobserved" | "accepted" | { rejection: string } = "unobserved";
@@ -4953,7 +4963,7 @@ export class CodexAppServerAgentSession implements AgentSession {
   private pendingFileChangeOutputDeltas = new Map<string, string[]>();
   private pendingToolCallDetails = new Map<string, ToolCallTimelineItem["detail"]>();
   // The root turn's model-stream reconnect run that has not yet resumed or ended.
-  private activeStreamRetry: CodexStreamRetry | null = null;
+  private readonly streamRetry = new StreamRetryTracker(CODEX_STREAM_RETRY_IDENTITY);
   private readonly shownWarningMessages = new Set<string>();
   private terminalCommandByProcessId = new Map<string, string>();
   // The root thread's still-running command process ids, keyed by the native turn that
@@ -5157,6 +5167,7 @@ export class CodexAppServerAgentSession implements AgentSession {
       throw this.createClosedError();
     }
     this.client = client;
+    this.attachedThreadId = null;
     // Resume can emit autonomous commands before connection setup finishes. Their
     // ownership must live for the whole connection, including startup notifications.
     this.background.start({ client, thread: null });
@@ -5887,11 +5898,7 @@ export class CodexAppServerAgentSession implements AgentSession {
       params.config = codexConfig;
     }
     try {
-      const loaded = toObjectRecord(
-        await this.client.request("thread/loaded/list", {}, CONTROL_RPC_TIMEOUT_MS),
-      );
-      const ids = Array.isArray(loaded?.data) ? loaded.data : [];
-      if (!ids.includes(this.currentThreadId)) {
+      if (!(await this.isThreadAttached(this.client, this.currentThreadId))) {
         const customConfig = this.deps.customCodexConfig;
         if (customConfig && codexConfig) {
           const metadata = toObjectRecord(
@@ -5914,15 +5921,13 @@ export class CodexAppServerAgentSession implements AgentSession {
               : customConfig.model_provider;
           params.modelProvider = provider;
           codexConfig.model_provider = provider;
+          // Overriding the provider makes Codex drop the thread's saved model and fall back to
+          // the global default, which this provider may not serve.
+          if (this.config.model) {
+            params.model = this.config.model;
+          }
         }
-        const response = await this.client.request(
-          "thread/resume",
-          params,
-          THREAD_SETUP_TIMEOUT_MS,
-        );
-        this.rememberResolvedSandboxPolicy(response);
-        this.rememberRestoredCollaborationMode(response);
-        this.applyImportedThreadSettings(response);
+        await this.resumeThread(this.client, this.currentThreadId, params);
       }
     } catch (error) {
       const threadId = this.currentThreadId;
@@ -5935,14 +5940,7 @@ export class CodexAppServerAgentSession implements AgentSession {
             throw unarchiveError;
           }
         }
-        const response = await this.client.request(
-          "thread/resume",
-          params,
-          THREAD_SETUP_TIMEOUT_MS,
-        );
-        this.rememberResolvedSandboxPolicy(response);
-        this.rememberRestoredCollaborationMode(response);
-        this.applyImportedThreadSettings(response);
+        await this.resumeThread(this.client, this.currentThreadId, params);
         this.logger.info({ threadId }, "Unarchived Codex thread to restore active Paseo agent");
       } else {
         this.logger.warn({ error, threadId }, "Failed to resume persisted Codex thread");
@@ -5954,6 +5952,26 @@ export class CodexAppServerAgentSession implements AgentSession {
       this.client.request.bind(this.client),
       this.supportsInstructionSnapshots,
     );
+  }
+
+  private async isThreadAttached(client: CodexAppServerClient, threadId: string): Promise<boolean> {
+    const loaded = toObjectRecord(
+      await client.request("thread/loaded/list", {}, CONTROL_RPC_TIMEOUT_MS),
+    );
+    const ids = Array.isArray(loaded?.data) ? loaded.data : [];
+    return ids.includes(threadId) && this.attachedThreadId === threadId;
+  }
+
+  private async resumeThread(
+    client: CodexAppServerClient,
+    threadId: string,
+    params: Record<string, unknown>,
+  ): Promise<void> {
+    const response = await client.request("thread/resume", params, THREAD_SETUP_TIMEOUT_MS);
+    this.attachedThreadId = threadId;
+    this.rememberResolvedSandboxPolicy(response);
+    this.rememberRestoredCollaborationMode(response);
+    this.applyImportedThreadSettings(response);
   }
 
   private rememberRestoredCollaborationMode(response: unknown): void {
@@ -7058,6 +7076,7 @@ export class CodexAppServerAgentSession implements AgentSession {
             this.supportsInstructionSnapshots,
           );
           this.currentThreadId = threadId;
+          this.attachedThreadId = threadId;
           this.runningShellTurnIds.clear();
           // Codex writes a forked thread's rollout when it forks it, even before any turn.
           this.savedThreadId = threadId;
@@ -7824,6 +7843,7 @@ export class CodexAppServerAgentSession implements AgentSession {
       this.cachedRuntimeInfo = null;
     }
     this.currentThreadId = threadId;
+    this.attachedThreadId = threadId;
     this.instructionSnapshot.recordNewThread(threadId);
   }
 
@@ -8902,15 +8922,13 @@ export class CodexAppServerAgentSession implements AgentSession {
     if (!parsed.willRetry) {
       return;
     }
-    this.activeStreamRetry = {
-      callId: this.activeStreamRetry?.callId ?? `codex-retry:${randomUUID()}`,
-      message: parsed.message,
-      details: parsed.details,
-    };
     this.emitEvent({
       type: "timeline",
       provider: CODEX_PROVIDER,
-      item: mapCodexStreamRetryToStatusLine(this.activeStreamRetry, { status: "running" }),
+      item: this.streamRetry.update({
+        message: parsed.message,
+        details: parsed.details,
+      }),
     });
   }
 
@@ -8929,16 +8947,15 @@ export class CodexAppServerAgentSession implements AgentSession {
     });
   }
 
-  private settleStreamRetry(outcome: CodexStreamRetryOutcome): void {
-    const retry = this.activeStreamRetry;
-    if (!retry) {
+  private settleStreamRetry(outcome: StreamRetryTerminalOutcome): void {
+    const item = this.streamRetry.settle(outcome);
+    if (!item) {
       return;
     }
-    this.activeStreamRetry = null;
     this.emitEvent({
       type: "timeline",
       provider: CODEX_PROVIDER,
-      item: mapCodexStreamRetryToStatusLine(retry, outcome),
+      item,
     });
   }
 
@@ -10499,7 +10516,7 @@ export class CodexAppServerAgentClient implements AgentClient {
         ...(modelProviders ? { modelProviders } : {}),
       });
       const threads = filterCodexThreadsByCwd(
-        allThreads.filter((thread) => !isCodexSubagentThread(thread)),
+        Array.from(allThreads.values()).filter((thread) => !isCodexSubagentThread(thread)),
         options?.cwd,
       );
       return threads.slice(0, limit).map((thread) => {
@@ -10680,11 +10697,9 @@ export class CodexAppServerAgentClient implements AgentClient {
         await client.request("thread/unarchive", { threadId });
       } catch (error) {
         if (!isCodexAlreadyUnarchivedError(error, threadId)) throw error;
-        try {
-          await client.request("thread/read", { threadId });
-        } catch {
-          throw error;
-        }
+        // thread/read can return stale metadata even when the archived rollout is missing.
+        const active = await isCodexThreadActive(client, this.logger, threadId).catch(() => false);
+        if (!active) throw error;
       }
     } finally {
       await client.dispose();

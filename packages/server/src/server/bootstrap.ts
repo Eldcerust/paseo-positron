@@ -44,7 +44,6 @@ import { getHostName } from "./host-name.js";
 import { applyWindowsNoDefaultCurrentDirectoryInExePath } from "./paseo-env.js";
 import path from "node:path";
 import type { Logger } from "pino";
-import { z } from "zod";
 
 import {
   createDaemonListeners,
@@ -57,7 +56,6 @@ import {
 export { parseListenString, formatListenTarget, type ListenTarget } from "./listeners.js";
 import {
   createLoopbackAgentEndpoint,
-  createTerminalActivityJsonParser,
   isLoopbackRemoteAddress,
   type LoopbackAgentEndpoint,
 } from "./loopback-agent-endpoint.js";
@@ -205,7 +203,7 @@ import {
   type DaemonTerminalManager,
 } from "../terminal/worker-terminal-manager.js";
 import { withTerminalCreateHook } from "../terminal/terminal-create-hook.js";
-import { applyTerminalAgentHookSetting } from "../terminal/agent-hooks/terminal-agent-hook-setting.js";
+import { cleanupLegacyTerminalAgentHooks } from "../terminal/agent-hooks/cleanup-legacy-hooks.js";
 import { daemonKeyFingerprint, loadOrCreateDaemonKeyPair } from "./daemon-keypair.js";
 import { startLanPairing, type LanSessionRuntime } from "./lan-discovery/index.js";
 import { createRelayControl } from "./relay-control.js";
@@ -309,58 +307,6 @@ const MCP_DEBUG_SECRET = "[redacted]";
 const DOWNLOAD_OPEN_FLAGS =
   process.platform === "win32" ? constants.O_RDONLY : constants.O_RDONLY | constants.O_NOFOLLOW;
 
-const TerminalActivityReportSchema = z.object({
-  terminalId: z.string().min(1),
-  token: z.string().min(1),
-  state: z.enum(["running", "idle", "needs-input"]),
-});
-
-const TERMINAL_ACTIVITY_STATE_MAP = {
-  running: "working",
-  idle: "idle",
-  "needs-input": "attention",
-} as const;
-
-export function createTerminalActivityRouteHandler(
-  terminalManager: TerminalManager,
-): express.RequestHandler {
-  return async (req, res) => {
-    if (!isLoopbackRemoteAddress(req.socket.remoteAddress)) {
-      res.status(403).json({ error: "Forbidden" });
-      return;
-    }
-
-    const parsed = TerminalActivityReportSchema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({ error: "Invalid terminal activity report" });
-      return;
-    }
-
-    const validation = terminalManager.validateTerminalActivityToken(
-      parsed.data.terminalId,
-      parsed.data.token,
-    );
-    if (validation !== "valid") {
-      res.status(403).json({ error: "Forbidden" });
-      return;
-    }
-
-    try {
-      const updated = await terminalManager.setTerminalActivity(
-        parsed.data.terminalId,
-        TERMINAL_ACTIVITY_STATE_MAP[parsed.data.state],
-      );
-      if (!updated) {
-        res.status(403).json({ error: "Forbidden" });
-        return;
-      }
-      res.status(204).end();
-    } catch {
-      res.status(500).json({ error: "Failed to update terminal activity" });
-    }
-  };
-}
-
 function describeMcpRequest(value: unknown): Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     return { shape: value === null ? "null" : typeof value };
@@ -447,7 +393,6 @@ export interface PaseoDaemonConfig {
     useUgit?: boolean;
   };
   autoArchiveAfterMerge?: boolean;
-  enableTerminalAgentHooks?: boolean;
   appendSystemPrompt?: string;
   defaultSystemPrompt?: boolean;
   terminalProfiles?: TerminalProfile[];
@@ -701,7 +646,8 @@ function createInitialMutableDaemonConfig(
     providers,
     metadataGeneration: createInitialMetadataGenerationConfig(config),
     autoArchiveAfterMerge: config.autoArchiveAfterMerge ?? false,
-    enableTerminalAgentHooks: config.enableTerminalAgentHooks ?? false,
+    // COMPAT(terminalAgentHooksRemoved): keep on the wire as false for older clients; OSC 7501 is now native.
+    enableTerminalAgentHooks: false,
     idleRuntimeCleanup: config.idleRuntimeCleanup !== false,
     resumeOnStartup: config.resumeOnStartup === true,
     resumePrompt: config.resumePrompt ?? "Resume working.",
@@ -891,6 +837,7 @@ async function assemblePaseoDaemon({
     authenticationOptions: dependencies.authenticationOptions,
     usageAgents: {
       hasAgent: (id) => agentManager.getAgent(id) !== null,
+      hasStoredAgent: async (id) => (await agentStorage.get(id)) !== null,
       usageSession: (id) => agentManager.usageSession(id),
       usageProviders: () => providerSnapshotManager.listUsageProviders(),
       resolveLaunch: (provider) => providerSnapshotManager.resolveUsageLaunch(provider),
@@ -955,7 +902,6 @@ async function assemblePaseoDaemon({
     paseoHome: config.paseoHome,
     paseoVersion: daemonVersion,
     logger,
-    getTerminalActivityUrl: () => loopbackAgentEndpoint?.getTerminalActivityUrl() ?? null,
     eagerLaunch: dependencies.lazyTerminalWorker ? false : "background",
     onEagerLaunchPromise: (ready) => {
       terminalWorkerReady = ready;
@@ -1046,7 +992,7 @@ async function assemblePaseoDaemon({
   daemonConfigStore.onFieldChange("trustedProxies", (value) => {
     app.set("trust proxy", value ?? ["loopback"]);
   });
-  applyTerminalAgentHookSetting({ store: daemonConfigStore, logger });
+  await cleanupLegacyTerminalAgentHooks({ logger });
 
   const scriptRuntimeStore = new WorkspaceScriptRuntimeStore();
   const workspaceFileObserver = new FileObserver();
@@ -1165,14 +1111,6 @@ async function assemblePaseoDaemon({
     res.end(req.method === "HEAD" ? undefined : json);
   });
 
-  const handleTerminalActivityRequest = createTerminalActivityRouteHandler(terminalManager);
-
-  // Local, harmless, and token-gated; deliberately skips daemon auth.
-  app.post(
-    "/api/terminal-activity",
-    createTerminalActivityJsonParser(),
-    handleTerminalActivityRequest,
-  );
 
   // Serve the bundled browser web UI when enabled. Mounted after host/CORS
   // handling, but before daemon bearer auth, so static app files load without
@@ -2576,7 +2514,6 @@ async function assemblePaseoDaemon({
 
     loopbackAgentEndpoint = createLoopbackAgentEndpoint({
       handleAgentMcpRequest,
-      handleTerminalActivityRequest,
     });
   }
 
@@ -2705,7 +2642,6 @@ async function assemblePaseoDaemon({
             if (config.auth?.password) {
               logger.info("Daemon password authentication enabled");
             }
-
             wsServer = new VoiceAssistantWebSocketServer(
               httpServer,
               logger,

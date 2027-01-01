@@ -65,6 +65,16 @@ describe("Elysia desktop UI host", () => {
       framework: "elysia",
     });
   });
+  test("forwards JSON byte-for-byte without parsing the proxy body", async () => {
+    const host = fixture();
+    const body = '{ "value": 9007199254740993 }';
+    const response = await fetch(host.url + "/api/echo", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body,
+    });
+    expect(await response.text()).toBe(body);
+  });
   test("keeps content-addressed Expo assets fresh across relaunches", async () => {
     const host = fixture();
     const hashed = await fetch(

@@ -50,7 +50,7 @@ export {
   type RelayLocks,
   type RelaySettingsChange,
 } from "./relay-settings.js";
-export { getMainListenAddress } from "./listeners.js";
+export { getMainListenAddress, splitListen } from "./listeners.js";
 
 const DEFAULT_APP_BASE_URL = "https://app.paseo.sh";
 const DEFAULT_TRUSTED_PROXIES = ["loopback"];
@@ -700,7 +700,6 @@ export type ResolvedDaemonSettings = Pick<
   | "browserToolsEnabled"
   | "git"
   | "autoArchiveAfterMerge"
-  | "enableTerminalAgentHooks"
   | "appendSystemPrompt"
   | "defaultSystemPrompt"
   | "terminalProfiles"
@@ -794,7 +793,6 @@ export function resolveReloadableConfig(
     ...resolveStaticLoadConfigSettings(env, cli, persisted),
     corsAllowedOrigins: resolveCorsAllowedOrigins(env, persisted),
     git: resolveGitProcessConfig(env, persisted),
-    enableTerminalAgentHooks: persisted.daemon?.enableTerminalAgentHooks ?? false,
     skillSelection: persisted.agents?.skills?.selection,
     pluginsEnabled: persisted.pluginsEnabled ?? false,
     plugins: persisted.plugins,

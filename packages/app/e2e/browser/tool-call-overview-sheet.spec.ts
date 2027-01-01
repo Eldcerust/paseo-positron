@@ -536,19 +536,13 @@ for (const display of ["collapseToolCalls", "collapseTurns"] as const) {
       // A fresh mount of a finished conversation starts with its disclosures closed.
       await page.reload();
       await expectComposerVisible(page);
-      if (display === "collapseToolCalls") {
-        await scrollChatAwayFromBottom(page, { deltaY: -10_000, minDistanceFromBottom: 1 });
-      }
+      await scrollChatAwayFromBottom(page, { deltaY: -10_000, minDistanceFromBottom: 1 });
       const group = page.getByTestId("tool-call-group").first();
       if (display === "collapseTurns") {
-        await expect(page.getByTestId("tool-call-badge")).toHaveCount(0);
-        // A click can be lost while the reloaded chat is still mounting.
-        await expect(async () => {
-          if ((await page.getByTestId("tool-call-badge").count()) === 0) {
-            await openToolDetails(page.getByTestId("turn-summary").first());
-          }
-          await expect(page.getByTestId("tool-call-badge").first()).toBeVisible({ timeout: 2_000 });
-        }).toPass({ timeout: 30_000 });
+        await expect(page.getByTestId("tool-call-badge").filter({ hasText: "Read" })).toHaveCount(
+          0,
+        );
+        await openToolDetails(page.getByTestId("turn-summary").first());
       } else {
         await expect(group).toBeVisible();
         await expect(group.getByTestId("tool-call-badge")).toHaveCount(0);

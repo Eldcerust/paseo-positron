@@ -1,10 +1,40 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test, vi } from "vitest";
 import { createTempDirSync } from "../test-utils/temp-dir.js";
-import { resolvePaseoCliExecutablePath } from "./paseo-cli-path.js";
+import path from "node:path";
+import { afterEach, describe, expect, it, vi, test } from "vitest";
+import { resolvePaseoCliBinDir, resolvePaseoCliExecutablePath } from "./paseo-cli-path.js";
 
-test("native terminal hooks prefer the bundled paseo-tp and still find older releases", () => {
+const originalPaseoCli = process.env.PASEO_CLI;
+
+afterEach(() => {
+  if (originalPaseoCli === undefined) {
+    delete process.env.PASEO_CLI;
+  } else {
+    process.env.PASEO_CLI = originalPaseoCli;
+  }
+});
+
+describe("paseo-cli-path", () => {
+  it("resolves executable and bin dir from PASEO_CLI", () => {
+    const cliPath = path.join(path.sep, "opt", "paseo", "bin", "paseo");
+    process.env.PASEO_CLI = `  ${cliPath}  `;
+
+    expect(resolvePaseoCliExecutablePath()).toBe(path.resolve(cliPath));
+    expect(resolvePaseoCliBinDir()).toBe(path.dirname(path.resolve(cliPath)));
+  });
+
+  it("returns null when PASEO_CLI is unset or blank without resolving @getpaseo/cli", () => {
+    delete process.env.PASEO_CLI;
+    expect(resolvePaseoCliExecutablePath()).toBeNull();
+    expect(resolvePaseoCliBinDir()).toBeNull();
+
+    process.env.PASEO_CLI = "   ";
+    expect(resolvePaseoCliExecutablePath()).toBeNull();
+    expect(resolvePaseoCliBinDir()).toBeNull();
+  });
+});
+test("native terminals prefer the bundled paseo-tp and still find older releases", () => {
   const root = createTempDirSync("native cli ");
   const ext = process.platform === "win32" ? ".exe" : "";
   const legacy = join(root, `paseo${ext}`);

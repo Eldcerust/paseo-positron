@@ -1,3 +1,5 @@
+import type { CommittedTimelineEntry } from "../../timeline-projection.js";
+export type { CommittedTimelineEntry };
 import type { SearchPageFilter } from "./page-filter.js";
 import type {
   AgentMetric,
@@ -321,6 +323,14 @@ export interface AgentTimelineBackend {
     options: { afterSeq?: number; limit: number },
   ): MaybePromise<ProjectedTimelineRow[]>;
   lastItem(scope: TimelineScope): MaybePromise<AgentTimelineItem | null>;
+  /**
+   * Walks active committed events in descending commit-sequence order, invoking `visit` until it
+   * returns `false` or active history is exhausted.
+   */
+  walkActiveCommitsBack(
+    scope: TimelineScope,
+    visit: (entry: CommittedTimelineEntry) => boolean,
+  ): MaybePromise<void>;
   /** The trailing run of assistant messages joined, skipping later non-assistant rows. */
   lastAssistantMessage(scope: TimelineScope, turnId?: string): MaybePromise<string | null>;
 }

@@ -263,3 +263,7 @@ export function claudeQuery(input: ClaudeQueryInput, context: ClaudeQueryContext
   }
   return createLazyQuery(resolvedInput);
 }
+
+export async function loadClaudeQuery(): Promise<ClaudeQueryFactory> {
+  return (await loadClaudeSdk()).query as ClaudeQueryFactory;
+}

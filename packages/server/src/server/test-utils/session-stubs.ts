@@ -131,6 +131,16 @@ export function asAgentStorage(stub: AgentStorageStub): SessionOptions["agentSto
     getMany: async function (agentIds: readonly string[]) {
       return queryStubAgents(readRecords, (table) => table.getMany(agentIds));
     },
+    queryRows: async function (query: AgentRowQuery) {
+      return queryStubAgents(readRecords, (table) => table.queryRows(query));
+    },
+    countByWorkspace: async function (filter: AgentQueryFilter) {
+      return queryStubAgents(readRecords, (table) => table.countByWorkspace(filter));
+    },
+    getMany: async function (agentIds: readonly string[]) {
+      return queryStubAgents(readRecords, (table) => table.getMany(agentIds));
+    },
+    archivedAgentUpdates: async () => [],
     lastUserMessageAtByWorkspace: async () => new Map<string, string>(),
     listIdsByPrefix: async () => [],
     listIdsByTitle: async () => [],

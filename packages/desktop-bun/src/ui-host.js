@@ -1,4 +1,5 @@
 import path from "node:path";
+import { Elysia } from "elysia";
 import { MAX_WEBSOCKET_MESSAGE_BYTES } from "@getpaseo/protocol/websocket-message-limit";
 
 const CLIPBOARD_TIMEOUT_MS = 2000;
@@ -288,19 +289,8 @@ export function createUiHost({
     }
     return new Response("Not found", { status: 404 });
   };
-  const handleHttp = async (request, rawPathname) => {
-    const method = request.method;
-    if (rawPathname === "/__paseo_ui/health" && method === "GET") {
-      return Response.json({ ok: true, framework: "elysia", daemon: target.origin });
-    }
-    if (rawPathname === "/__paseo_ui/clipboard") return handleClipboard(request);
-    if (rawPathname === "/__paseo_ui/update") return handleUpdate(request);
-    if (rawPathname.startsWith("/.well-known/") || rawPathname.startsWith("/api/")) {
-      return proxy(request);
-    }
-    if (method !== "GET") {
-      return new Response("Not found", { status: 404 });
-    }
+  const serveAsset = async ({ request }) => {
+    const rawPathname = extractPathname(request.url);
     let pathname;
     try {
       pathname = decodeURIComponent(rawPathname);
@@ -323,6 +313,14 @@ export function createUiHost({
     if (path.extname(pathname)) return new Response("Not found", { status: 404 });
     return indexResponse();
   };
+
+  const app = new Elysia({ strictPath: true })
+    .get("/__paseo_ui/health", () => ({ ok: true, framework: "elysia", daemon: target.origin }))
+    .all("/__paseo_ui/clipboard", ({ request }) => handleClipboard(request), { parse: "none" })
+    .all("/__paseo_ui/update", ({ request }) => handleUpdate(request), { parse: "none" })
+    .all("/.well-known/*", ({ request }) => proxy(request), { parse: "none" })
+    .all("/api/*", ({ request }) => proxy(request), { parse: "none" })
+    .get("*", serveAsset);
 
   async function upgrade(request) {
     const upstreamUrl = new URL(extractPathAndSearch(request.url), target);
@@ -422,7 +420,7 @@ export function createUiHost({
       if (rawPathname === "/ws" && request.headers.get("upgrade")?.toLowerCase() === "websocket") {
         return upgrade(request);
       }
-      return handleHttp(request, rawPathname);
+      return app.fetch(request);
     },
     websocket: {
       maxPayloadLength: MAX_WEBSOCKET_MESSAGE_BYTES,

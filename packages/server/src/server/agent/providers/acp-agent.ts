@@ -145,7 +145,9 @@ import {
   createProviderEnv,
   createProviderEnvSpec,
   resolveProviderLaunch,
+  type ProviderCommand,
   type ProviderRuntimeSettings,
+  type ResolvedProviderLaunch,
 } from "../provider-launch-config.js";
 import { renderPromptAttachmentAsText } from "../prompt-attachments.js";
 import { appendOrReplaceGrowingAssistantMessage, runProviderTurn } from "./provider-runner.js";
@@ -304,6 +306,17 @@ function toACPRequestError(error: unknown): Error {
     return error instanceof Error ? error : new Error(String(error));
   }
   return new ACPRequestError(error);
+}
+
+async function resolveACPLaunch(
+  commandConfig: ProviderCommand | undefined,
+  [defaultBinary, ...defaultArgs]: [string, ...string[]],
+): Promise<ResolvedProviderLaunch> {
+  const launch = await resolveProviderLaunch({ commandConfig, defaultBinary });
+  if (launch.source === "override") {
+    return launch;
+  }
+  return { ...launch, args: [...launch.args, ...defaultArgs] };
 }
 
 function resolveTerminalCommand(
@@ -524,6 +537,25 @@ export type ACPCatalogModelResolver = (
   context: ACPCatalogModelResolverContext,
 ) => Promise<AgentModelDefinition[]>;
 
+async function checkACPLaunch(
+  runtimeSettings: ProviderRuntimeSettings | undefined,
+  defaultCommand: [string, ...string[]],
+  launchEnv?: Record<string, string>,
+) {
+  const launch = await resolveACPLaunch(runtimeSettings?.command, defaultCommand);
+  const availability = await checkProviderLaunchAvailable({
+    ...launch,
+    env: createProviderEnv({ runtimeSettings, overlays: [launchEnv] }),
+  });
+  return {
+    launch,
+    availability,
+    command: availability.available ? (availability.resolvedPath ?? launch.command) : undefined,
+  };
+}
+
+export type ACPProcessSpawner = typeof spawnProcess;
+
 interface ACPAgentClientOptions {
   provider: string;
   // Provider id usage sources match a session against; ACP sessions without one report no usage.
@@ -561,6 +593,7 @@ interface ACPAgentClientOptions {
   sessionLoadTimeoutMs?: number;
   controlRequestTimeoutMs?: number;
   terminateProcess?: ProcessTerminator;
+  spawnProcess?: ACPProcessSpawner;
   now?: () => number;
 }
 
@@ -607,6 +640,7 @@ interface ACPAgentSessionOptions {
   sessionLoadTimeoutMs?: number;
   controlRequestTimeoutMs?: number;
   terminateProcess?: ProcessTerminator;
+  spawnProcess?: ACPProcessSpawner;
 }
 
 export interface SpawnedACPProcess {
@@ -991,6 +1025,25 @@ const ACPModelReasoningSchema = z.object({
   thinking_levels: z.array(z.string().min(1)).optional(),
 });
 
+const ACPEffortOptionsSchema = z.array(z.object({ value: z.string().min(1), name: z.string() }));
+
+function deriveEffortOptions(
+  input: unknown,
+  session: ACPModelThinking,
+): ACPReasoningEffort[] | undefined {
+  const { data: options } = ACPEffortOptionsSchema.safeParse(input);
+  if (!options?.length) return undefined;
+  const efforts: ACPReasoningEffort[] = options.map(({ value, name }) => ({
+    id: value,
+    label: name,
+  }));
+  const enabled = session.thinkingOptions?.find((option) => option.id === "enabled");
+  if (enabled && !efforts.some((effort) => effort.id === enabled.id)) {
+    efforts.push({ id: enabled.id, label: enabled.label, description: enabled.description });
+  }
+  return efforts;
+}
+
 function capitalize(value: string): string {
   return value.charAt(0).toUpperCase() + value.slice(1);
 }
@@ -1023,7 +1076,8 @@ function deriveACPModelThinking(input: {
   const { supportsReasoningEffort, reasoningEffort, thinking_levels } = parsed.data;
   const reasoningEfforts: ACPReasoningEffort[] | undefined =
     parsed.data.reasoningEfforts ??
-    thinking_levels?.map((level) => ({ id: level, label: capitalize(level) }));
+    thinking_levels?.map((level) => ({ id: level, label: capitalize(level) })) ??
+    deriveEffortOptions(metadata?.effortOptions, sessionThinking);
   if (supportsReasoningEffort === false || reasoningEfforts?.length === 0) {
     return NO_THINKING;
   }
@@ -1200,11 +1254,13 @@ export class ACPAgentClient implements AgentClient {
   private readonly importPromptCache = new Map<string, ACPImportPromptCacheEntry>();
   private readonly now: () => number;
   protected readonly terminateProcess: ProcessTerminator;
+  private readonly spawnChildProcess: ACPProcessSpawner;
 
   constructor(options: ACPAgentClientOptions) {
     this.provider = options.provider;
     this.usageProvider = options.usageProvider;
     this.terminateProcess = options.terminateProcess ?? terminateWithTreeKill;
+    this.spawnChildProcess = options.spawnProcess ?? spawnProcess;
     this.capabilities = {
       supportsAppendSystemPrompt: false,
       ...(options.capabilities ?? DEFAULT_ACP_CAPABILITIES),
@@ -1294,6 +1350,7 @@ export class ACPAgentClient implements AgentClient {
         sessionLoadTimeoutMs: this.sessionLoadTimeoutMs,
         controlRequestTimeoutMs: this.controlRequestTimeoutMs,
         terminateProcess: this.terminateProcess,
+        spawnProcess: this.spawnChildProcess,
       },
     );
     await session.initializeNewSession();
@@ -1353,6 +1410,7 @@ export class ACPAgentClient implements AgentClient {
       sessionLoadTimeoutMs: this.sessionLoadTimeoutMs,
       controlRequestTimeoutMs: this.controlRequestTimeoutMs,
       terminateProcess: this.terminateProcess,
+      spawnProcess: this.spawnChildProcess,
     });
     await session.initializeResumedSession();
     return session;
@@ -1692,17 +1750,10 @@ export class ACPAgentClient implements AgentClient {
     let command: string;
     let args: string[];
     try {
-      const prefix = await resolveProviderLaunch({
-        commandConfig: this.runtimeSettings?.command,
-        defaultBinary: this.defaultCommand[0],
-      });
-      const resolvedArgs =
-        prefix.source === "override"
-          ? prefix.args
-          : [...prefix.args, ...this.defaultCommand.slice(1)];
+      const launch = await resolveACPLaunch(this.runtimeSettings?.command, this.defaultCommand);
       const availability = await checkProviderLaunchAvailable(
         {
-          ...prefix,
+          ...launch,
           env,
         },
         undefined,
@@ -1710,8 +1761,8 @@ export class ACPAgentClient implements AgentClient {
       );
       command = availability.resolvedPath
         ? path.resolve(availability.resolvedPath)
-        : `unresolved:${prefix.command}`;
-      args = resolvedArgs;
+        : `unresolved:${launch.command}`;
+      args = launch.args;
     } catch {
       command = `unresolved:${this.defaultCommand[0]}`;
       args = this.defaultCommand.slice(1);
@@ -1838,9 +1889,9 @@ export class ACPAgentClient implements AgentClient {
     client: ACPClient = this.buildProbeClient(),
     ownsProcessGroup = false,
   ): Promise<ACPProcessTransport> {
-    const { command, args } = await this.resolveLaunchCommand();
+    const { command, args } = await this.resolveLaunchCommand(launchEnv);
     const detached = ownsProcessGroup && process.platform !== "win32";
-    const child = spawnProcess(command, args, {
+    const child = this.spawnChildProcess(command, args, {
       cwd: process.cwd(),
       detached,
       ...createProviderEnvSpec({
@@ -2115,36 +2166,32 @@ export class ACPAgentClient implements AgentClient {
     }
   }
 
-  protected async resolveLaunchCommand(): Promise<{ command: string; args: string[] }> {
-    const prefix = await resolveProviderLaunch({
-      commandConfig: this.runtimeSettings?.command,
-      defaultBinary: this.defaultCommand[0],
-    });
-    const availability = await checkProviderLaunchAvailable(prefix);
-    if (!availability.available) {
-      const message = `${this.provider} command '${prefix.command}' not found`;
-      if (prefix.source === "override") {
-        throw new Error(message);
-      }
-      throw await defaultProviderExecutableError(prefix.command, message);
+  protected checkLaunch(launchEnv?: Record<string, string>) {
+    return checkACPLaunch(this.runtimeSettings, this.defaultCommand, launchEnv);
+  }
+
+  private async resolveLaunchCommand(launchEnv?: Record<string, string>) {
+    const { launch, command } = await this.checkLaunch(launchEnv);
+    if (!command) {
+      throw await this.missingCommandError(launch);
     }
-    return {
-      command: prefix.command,
-      args: [...prefix.args, ...this.defaultCommand.slice(1)],
-    };
+    return { command, args: launch.args };
+  }
+
+  protected async missingCommandError(launch: ResolvedProviderLaunch): Promise<Error> {
+    const message = `${this.provider} command '${launch.command}' not found`;
+    return launch.source === "override"
+      ? new Error(message)
+      : defaultProviderExecutableError(launch.command, message);
   }
 
   async resolveUsageLaunch(): Promise<ProviderLaunch | undefined> {
-    const prefix = await resolveProviderLaunch({
-      commandConfig: this.runtimeSettings?.command,
-      defaultBinary: this.defaultCommand[0],
-    });
-    const args =
-      prefix.source === "override"
-        ? prefix.args
-        : [...prefix.args, ...this.defaultCommand.slice(1)];
+    const { command, args } = await resolveACPLaunch(
+      this.runtimeSettings?.command,
+      this.defaultCommand,
+    );
     return {
-      command: prefix.command,
+      command,
       args,
       env: createProviderEnv({ baseEnv: process.env, runtimeSettings: this.runtimeSettings }),
     };
@@ -2272,6 +2319,7 @@ export class ACPAgentSession implements AgentSession, ACPClient {
   private readonly sessionLoadTimeoutMs: number;
   private readonly controlRequestTimeoutMs: number;
   private readonly terminateProcess: ProcessTerminator;
+  private readonly spawnChildProcess: ACPProcessSpawner;
   private readonly processHost?: AgentProcessHost;
   private processWire: AcpProcessWire | null = null;
   private readonly outputGate = new InterruptedOutputGate();
@@ -2288,6 +2336,7 @@ export class ACPAgentSession implements AgentSession, ACPClient {
     this.controlRequestTimeoutMs =
       options.controlRequestTimeoutMs ?? ACP_CONTROL_REQUEST_TIMEOUT_MS;
     this.terminateProcess = options.terminateProcess ?? terminateWithTreeKill;
+    this.spawnChildProcess = options.spawnProcess ?? spawnProcess;
     this.baseCapabilities = { ...options.capabilities };
     this.logger = options.logger.child({ module: "agent", provider: options.provider });
     this.runtimeSettings = options.runtimeSettings;
@@ -3014,11 +3063,14 @@ export class ACPAgentSession implements AgentSession, ACPClient {
     const modelOption = selection.configOption;
     if (!selection.configChoice || !modelOption) {
       if (selection.availableModel && typeof connection.unstable_setSessionModel === "function") {
-        await this.runACPRequest(() => connection.unstable_setSessionModel({ sessionId, modelId }), {
-          timeoutMs: this.controlRequestTimeoutMs,
-          label: "setSessionModel",
-          retireOnTimeout: true,
-        });
+        await this.runACPRequest(
+          () => connection.unstable_setSessionModel({ sessionId, modelId }),
+          {
+            timeoutMs: this.controlRequestTimeoutMs,
+            label: "setSessionModel",
+            retireOnTimeout: true,
+          },
+        );
         this.currentModel = modelId;
         this.pushEvent({
           type: "model_changed",
@@ -3997,7 +4049,7 @@ export class ACPAgentSession implements AgentSession, ACPClient {
     const prepared: PreparedAgentProcess | undefined = await this.processHost?.prepare();
     const child = prepared
       ? prepared.open({ command, args, options, protocol: jsonRpcProcessProtocol })
-      : spawnProcess(command, args, { ...options, stdio: ["pipe", "pipe", "pipe"] });
+      : this.spawnChildProcess(command, args, { ...options, stdio: ["pipe", "pipe", "pipe"] });
     wire?.opened();
     assertChildWithPipes(child);
 
@@ -5517,7 +5569,8 @@ function buildInternalSubagentToolDetail(context: MapToolDetailContext): ToolCal
       "agent",
       "name",
       "Name",
-    ]) ?? (snapshot.title.trim() || "Sub-agent");
+    ]) ??
+    (snapshot.title.trim() || "Sub-agent");
   const description = readString(rawInput, [
     "description",
     "Description",

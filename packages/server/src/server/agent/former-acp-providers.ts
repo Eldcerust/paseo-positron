@@ -10,6 +10,8 @@ export const BUNDLED_FORMER_ACP_PROVIDERS: ReadonlyArray<{
   // COMPAT(mistralVibeProvider): added in v0.22.0, remove after 2027-12-19 once legacy configs and handles have migrated.
   { id: "mistral-vibe", defaultCommand: ["vibe-acp"] },
   // COMPAT(microagentProvider): added in v0.23.0, remove after 2027-12-29 once legacy configs and handles have migrated.
+  // COMPAT(grokProvider): added in v0.24.0, remove after 2028-01-01 once legacy configs and handles have migrated.
+  { id: "grok", defaultCommand: ["grok", "agent", "stdio"] },
   { id: "microagent", defaultCommand: ["microagent", "acp"] },
 ];
 

@@ -466,6 +466,7 @@ function createConformanceDeps(options?: {
     countByWorkspace: async () => new Map(),
     listActive: async () => [],
     listByWorkspaces: async () => [],
+    archivedAgentUpdates: async () => [],
     lastUserMessageAtByWorkspace: async () => new Map(),
   } satisfies Pick<
     AgentStorage,
@@ -475,6 +476,7 @@ function createConformanceDeps(options?: {
     | "countByWorkspace"
     | "listActive"
     | "listByWorkspaces"
+    | "archivedAgentUpdates"
     | "lastUserMessageAtByWorkspace"
   > as unknown as AgentStorage;
 

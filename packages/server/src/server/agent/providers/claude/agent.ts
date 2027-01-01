@@ -141,6 +141,14 @@ import {
   resolveExecutablePath,
   type LatestReleaseLookup,
 } from "../release-check.js";
+import {
+  isTimelineNoticeResetActivity,
+  TimelineDeliveryHistory,
+  TimelineNoticeLedger,
+  timelineNoticeDelivery,
+  TimelineSessionSubscribers,
+  type TimelineDelivery,
+} from "../../timeline-delivery.js";
 import { runUpdateCommand, updatedForNewAgents } from "../update-command.js";
 import { THINKING_APPLIES_NEXT_TURN_NOTICE } from "../../provider-notices.js";
 import {
@@ -2928,6 +2936,14 @@ class ClaudeAgentSession implements AgentSession {
   private toolUseInputBuffers = new Map<string, string>();
   private subagentHandbackIds = new Set<string>();
   private pendingPermissions = new Map<string, PendingPermission>();
+  private readonly directDeliveryHistory = new TimelineDeliveryHistory();
+  private readonly subscribers = new TimelineSessionSubscribers(
+    "Claude",
+    () => this.directDeliveryHistory,
+    (error) => {
+      this.logger.warn({ err: error }, "Subscriber callback threw");
+    },
+  );
   private activeForegroundTurnId: string | null = null;
   /** The prompt the foreground turn answers. Null for a turn that never reaches Claude (/rewind). */
   private foregroundPrompt: ForegroundPrompt | null = null;
@@ -2940,7 +2956,6 @@ class ClaudeAgentSession implements AgentSession {
    * a turn in itself. See observeNotificationTurn.
    */
   private notificationTurnId: string | null = null;
-  private readonly subscribers = new Set<(event: AgentStreamEvent) => void>();
   private readonly timelineAssembler = new TimelineAssembler();
   private readonly taskState = new ClaudeTaskState();
   private readonly taskProtocolSource = new ClaudeTaskProtocolSource({
@@ -3192,6 +3207,7 @@ class ClaudeAgentSession implements AgentSession {
       };
     });
     this.activeForegroundTurnId = turnId;
+    this.directDeliveryHistory.state(TimelineNoticeLedger).observeActivity();
     this.runs.holdPrompt(message.uuid);
     this.activeTurnHasAssistantText = false;
     this.withheldErrorReply = [];
@@ -3204,11 +3220,12 @@ class ClaudeAgentSession implements AgentSession {
       await Promise.race([this.prepareQueryForPrompt(turnId), cancellation]);
     } catch (error) {
       if (this.activeForegroundTurnId === turnId) {
-        this.finishForegroundTurn(
-          this.buildTurnFailedEvent(
-            error instanceof Error ? error.message : "Claude stream failed",
-          ),
+        const failure = this.buildTurnFailedEvent(
+          error instanceof Error ? error.message : "Claude stream failed",
         );
+        this.finishForegroundTurn(failure);
+        // Subscribers saw the attempted turn, but no prompt reached Claude.
+        throw new Error(failure.error, { cause: error });
       }
       return { turnId };
     }
@@ -3304,12 +3321,13 @@ class ClaudeAgentSession implements AgentSession {
     }
   }
 
-  subscribe(callback: (event: AgentStreamEvent) => void): () => void {
-    this.subscribers.add(callback);
+  subscribe(
+    callback: (event: AgentStreamEvent, delivery?: TimelineDelivery) => void,
+    options?: { timelineOwner: true },
+  ): () => void {
+    const unsubscribe = this.subscribers.subscribe(callback, options);
     for (const event of this.outputGate.release()) this.deliver(event);
-    return () => {
-      this.subscribers.delete(callback);
-    };
+    return unsubscribe;
   }
 
   async stopBackgroundWork(id: string): Promise<void> {
@@ -5383,10 +5401,17 @@ class ClaudeAgentSession implements AgentSession {
     if (prompt) this.runs.discardIfHeldBack(prompt.messageId);
   }
 
-  private dispatchEvents(events: AgentStreamEvent[]): void {
+  private dispatchEvents(
+    events: AgentStreamEvent[],
+    notificationDelivery?: TimelineDelivery,
+  ): void {
     let terminalSeen = false;
     for (const event of events) {
-      this.notifySubscribers(event);
+      const delivery =
+        notificationDelivery && event.type === "timeline" && event.item.type === "notification"
+          ? notificationDelivery
+          : undefined;
+      this.notifySubscribers(event, delivery);
       terminalSeen ||= this.isTerminalTurnEvent(event);
     }
 
@@ -5776,7 +5801,7 @@ class ClaudeAgentSession implements AgentSession {
     ) {
       this.activeTurnHasAssistantText = true;
     }
-    this.dispatchEvents(events);
+    this.dispatchEvents(events, resolveClaudeNotificationDelivery(message, events));
   }
 
   private cancelDroppedPrompt(promptId: string): void {
@@ -6872,7 +6897,7 @@ class ClaudeAgentSession implements AgentSession {
     return {};
   };
 
-  private notifySubscribers(event: AgentStreamEvent): void {
+  private notifySubscribers(event: AgentStreamEvent, delivery?: TimelineDelivery): void {
     const turnId = getAgentStreamEventTurnId(event) ?? this.currentTurnId;
     if (turnId && this.isTerminalTurnEvent(event)) {
       for (const item of this.timelineAssembler.finishRun(turnId)) {
@@ -6880,10 +6905,10 @@ class ClaudeAgentSession implements AgentSession {
       }
     }
     const tagged = turnId ? { ...event, turnId } : event;
-    this.deliver(tagged);
+    this.deliver(tagged, delivery);
   }
 
-  private deliver(tagged: AgentStreamEvent): void {
+  private deliver(tagged: AgentStreamEvent, delivery?: TimelineDelivery): void {
     if (!this.outputGate.admit(tagged)) return;
     this.logger.trace(
       {
@@ -6895,13 +6920,10 @@ class ClaudeAgentSession implements AgentSession {
       },
       "provider.claude.event_emit",
     );
-    for (const callback of this.subscribers) {
-      try {
-        callback(tagged);
-      } catch (error) {
-        this.logger.warn({ err: error }, "Subscriber callback threw");
-      }
+    if (tagged.type === "timeline" && isTimelineNoticeResetActivity(tagged.item)) {
+      this.directDeliveryHistory.state(TimelineNoticeLedger).observeActivity();
     }
+    this.subscribers.publish(tagged, delivery);
   }
 
   private normalizePermissionUpdates(
@@ -9400,4 +9422,25 @@ async function transcriptExists(file: string): Promise<boolean> {
 function isMissingTranscriptError(input: { error: unknown; historyPath: string }): boolean {
   const err = input.error as NodeJS.ErrnoException | null;
   return err?.code === "ENOENT" && err.path === input.historyPath;
+}
+
+function resolveClaudeNotificationDelivery(
+  message: SDKMessage,
+  events: readonly AgentStreamEvent[],
+): TimelineDelivery | undefined {
+  if (message.type !== "system" || message.subtype !== "notification") {
+    return undefined;
+  }
+  const key = message.key.trim();
+  if (!key) {
+    return undefined;
+  }
+  const notificationItem = events.find(
+    (event): event is Extract<AgentStreamEvent, { type: "timeline" }> =>
+      event.type === "timeline" && event.item.type === "notification",
+  )?.item;
+  if (!notificationItem) {
+    return undefined;
+  }
+  return timelineNoticeDelivery(notificationItem, key);
 }

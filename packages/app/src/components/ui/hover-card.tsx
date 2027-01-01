@@ -30,6 +30,7 @@ import { isWeb } from "@/constants/platform";
 import { usePointerCapabilities } from "@/hooks/pointer-capabilities";
 import { computeHoverBridgeRect, type RectLike } from "@/hooks/hover-safe-zone-tracker";
 import { useHoverSafeZone } from "@/hooks/use-hover-safe-zone";
+import { useAnchorMoveDismiss } from "./anchor-move-listener";
 import {
   computePosition,
   measureElement,
@@ -326,6 +327,13 @@ function PointerHoverCard({
     };
   }, [clearGraceTimer, closeWithFade, isOpen, scheduleClose]);
 
+  useAnchorMoveDismiss({
+    enabled: isOpen,
+    triggerRef,
+    onDismiss: closeWithFade,
+    dismissOnResize: true,
+  });
+
   // The fixed web overlay does not move with the workspace when a sidebar slides.
   useLayoutEffect(() => {
     if (!isWeb || !isOpen) return;
@@ -348,7 +356,7 @@ function PointerHoverCard({
   // While open, the safe zone covers trigger + content + the bridge between
   // them. Close only fires when the pointer leaves the safe zone; re-entering
   // it (including the bridge) cancels the pending close.
-  useHoverSafeZone({
+  const contentPointerHandlers = useHoverSafeZone({
     enabled: isOpen,
     triggerRef,
     contentRef,
@@ -376,11 +384,6 @@ function PointerHoverCard({
       releaseLayerRef.current();
     },
     [clearGraceTimer, clearOpenTimer],
-  );
-
-  const contentPointerHandlers = useMemo(
-    () => (isWeb ? null : { onPointerEnter: clearGraceTimer, onPointerLeave: scheduleClose }),
-    [clearGraceTimer, scheduleClose],
   );
 
   const value = useMemo<HoverCardContextValue>(
