@@ -2,7 +2,7 @@ import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 
 /**
- * Resolves the native `paseo-worker` binary at spawn time so a worker hot-reload picks up a newly
+ * Resolves the native Hexu or legacy Paseo worker binary at spawn time so a worker hot-reload picks up a newly
  * activated release under `opt/turbopaseo/current` instead of respawning the old release directory.
  */
 export function resolveNativeWorkerBinary(
@@ -14,7 +14,13 @@ export function resolveNativeWorkerBinary(
 ): string {
   const platform = options.platform ?? process.platform;
   const env = options.env ?? process.env;
-  const workerName = platform === "win32" ? "paseo-worker.exe" : "paseo-worker";
+  const ext = platform === "win32" ? ".exe" : "";
+  const resolveWorkerIn = (directory: string): string => {
+    const preferred = path.join(directory, `hexu-paseo-worker${ext}`);
+    if (existsSync(preferred)) return preferred;
+    const legacy = path.join(directory, `paseo-worker${ext}`);
+    return existsSync(legacy) ? legacy : preferred;
+  };
 
   const envWorker = env.PASEO_WORKER_BIN?.trim();
   if (envWorker && existsSync(envWorker)) {
@@ -36,7 +42,7 @@ export function resolveNativeWorkerBinary(
       try {
         const stat = lstatSync(current);
         if (stat.isSymbolicLink() || stat.isDirectory()) {
-          candidate = path.join(current, workerName);
+          candidate = resolveWorkerIn(current);
         } else if (stat.isFile()) {
           const releaseName = readFileSync(current, "utf8").trim();
           if (
@@ -45,7 +51,7 @@ export function resolveNativeWorkerBinary(
             releaseName !== ".." &&
             !/[\\/]/.test(releaseName)
           ) {
-            candidate = path.join(optDir, releaseName, workerName);
+            candidate = resolveWorkerIn(path.join(optDir, releaseName));
           }
         }
       } catch {
@@ -61,5 +67,5 @@ export function resolveNativeWorkerBinary(
     }
   }
 
-  return path.join(releaseDir, workerName);
+  return resolveWorkerIn(releaseDir);
 }

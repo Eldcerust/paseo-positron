@@ -223,17 +223,30 @@ export function preparePorfforTerminalWorkerRuntime(input: {
   paseoVersion: string;
   bundleDirectory: string;
 }): TerminalWorkerEntry {
-  const bundleName =
-    process.platform === "win32" ? "paseo-terminal-worker.exe" : "paseo-terminal-worker";
-  const library =
+  const exeExt = process.platform === "win32" ? ".exe" : "";
+  const preferredBundle = `hexu-paseo-terminal-worker${exeExt}`;
+  const legacyBundle = `paseo-terminal-worker${exeExt}`;
+  const bundleName = existsSync(path.join(input.bundleDirectory, preferredBundle))
+    ? preferredBundle
+    : existsSync(path.join(input.bundleDirectory, legacyBundle))
+      ? legacyBundle
+      : preferredBundle;
+  const libExt =
     process.platform === "darwin"
-      ? "libpaseo-pty.dylib"
+      ? "dylib"
       : process.platform === "win32"
-        ? "libpaseo-pty.dll"
-        : "libpaseo-pty.so";
-  // A static worker contains the library.
-  const libraries = existsSync(path.join(input.bundleDirectory, library)) ? [library] : [];
-  const entries = [bundleName, ...libraries, "shell-integration"];
+        ? "dll"
+        : "so";
+  const preferredLibrary = `libhexu-paseo-pty.${libExt}`;
+  const legacyLibrary = `libpaseo-pty.${libExt}`;
+  const library = existsSync(path.join(input.bundleDirectory, preferredLibrary))
+    ? preferredLibrary
+    : existsSync(path.join(input.bundleDirectory, legacyLibrary))
+      ? legacyLibrary
+      : null;
+  const entries = library
+    ? [bundleName, library, "shell-integration"]
+    : [bundleName, "shell-integration"];
   const hash = createHash("sha256");
   const stagedFiles: StagedFile[] = [];
   const stagedDirs: string[] = [];
