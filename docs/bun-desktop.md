@@ -160,3 +160,24 @@ The upstream-ready change is on
 [perf/large-ui-data](https://github.com/maci0/paseo/tree/perf/large-ui-data).
 Run its synthetic benchmark with the app Vitest configuration and
 `packages/app/src/types/hydration.bench.ts`.
+
+## Building a specific target
+
+Run `npm ci --ignore-scripts` and `npm run postinstall` in the repository root.
+Use `bun run build:target --list` to list targets, then run, for example,
+`bun run build:target linux-x64-cachyos`. Outputs and SHA-256 files go in `dist/`.
+
+| Target | Build host and tools | Output |
+| --- | --- | --- |
+| `macos-arm64` | Apple Silicon Mac with Xcode | darwin-arm64 desktop archive |
+| `windows-x64` | Windows x64 with MSVC and WebView2 | win32-x64 desktop archive |
+| `linux-x64-cachyos` | CachyOS x86_64 with base-devel, GTK 3, WebKitGTK 4.1 and librsvg | linux-x64 desktop archive |
+| `ios-arm64` | Mac with Xcode, Python 3, ldid, ImageMagick and Rust target aarch64-apple-ios | Device IPA for iOS 18+ |
+| `android-arm64` | Bash, JDK 21, Android SDK and NDK, Rust target aarch64-linux-android | Signed arm64-v8a APK |
+
+Desktop builds use native Bun AOT, Rust and Tauri. The Linux filename keeps the
+updater's linux-x64 platform identifier. Mobile builds package the web client
+in the [Tauri mobile shell](../mobile-shell/README.md) and connect to a separate
+daemon. Build mobile targets sequentially because they share the web directory.
+Provision and sign both the iOS app and widget before installing. Keep the
+Android signing key for future updates (see `mobile-shell/sign-android`).

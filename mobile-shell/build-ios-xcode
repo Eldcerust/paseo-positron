@@ -1,0 +1,42 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+export IPHONEOS_DEPLOYMENT_TARGET=18.0
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/src-tauri/target/ios-device}"
+test -s web/index.html || { echo "Build the mobile web UI first" >&2; exit 1; }
+revision=207e4bfe5d36fdd0cc08f28d1849ff94ac7e24b8
+if [[ ! -d swift-rs ]]; then
+  git clone https://github.com/Brendonovich/swift-rs.git swift-rs
+  git -C swift-rs checkout --detach "$revision"
+fi
+[[ $(git -C swift-rs rev-parse HEAD) == "$revision" ]] || { echo "Expected swift-rs $revision" >&2; exit 1; }
+target=arm64-apple-ios18.0
+sdk=$(xcrun --sdk iphoneos --show-sdk-path)
+bash build-rust
+export SDKROOT="$sdk"
+export PASEO_IOS_SDK_VERSION=$(xcrun --sdk iphoneos --show-sdk-version)
+flags=(-target "$target" -sdk "$sdk" -parse-as-library -whole-module-optimization -O -I .)
+swift_module() {
+  local name=$1 dir=$2
+  local files=()
+  while IFS= read -r -d '' file; do files+=("$file"); done < <(find "$dir" -name '*.swift' -print0)
+  xcrun swiftc "${flags[@]}" -emit-module -emit-object -module-name "$name" -o "$name.o" "${files[@]}"
+}
+swift_module SwiftRs swift-rs/src-swift
+swift_module Tauri "${CARGO_HOME:-$HOME/.cargo}"/registry/src/*/tauri-2.13.1/mobile/ios-api/Sources/Tauri
+app=Payload/PaseoRust.app
+widget=$app/PlugIns/PaseoRuns.appex
+mkdir -p "$widget"
+xcrun swiftc "${flags[@]}" -application-extension Run.swift RunWidget.swift -module-name PaseoRuns -o "$widget/PaseoRuns" -Xlinker -rpath -Xlinker @executable_path/../../Frameworks
+xcrun swiftc "${flags[@]}" -emit-object -module-name PaseoRuns Run.swift RunController.swift -o RunController.o
+for src in main.c clipboard.m notifications.m; do
+  xcrun clang -target "$target" -isysroot "$sdk" -fobjc-arc -fblocks -c "$src" -o "${src%.*}.o"
+done
+xcrun swiftc -sdk "$sdk" -target "$target" -o "$app/PaseoRust" main.o RunController.o clipboard.o notifications.o \
+  "$CARGO_TARGET_DIR/aarch64-apple-ios/release/libapp_lib.a" Tauri.o SwiftRs.o \
+  -lsqlite3 -lc++ -liconv -lz -framework UIKit -framework Foundation -framework Security \
+  -framework WebKit -framework QuartzCore -framework CoreGraphics -framework SystemConfiguration \
+  -framework Network -framework CoreServices -Xlinker -dead_strip
+xcrun lipo -verify_arch arm64 "$app/PaseoRust"
+xcrun lipo -verify_arch arm64 "$widget/PaseoRuns"
+python3 package.py

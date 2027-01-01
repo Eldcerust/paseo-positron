@@ -1,8 +1,20 @@
 set -eu
 cd "$(dirname "$0")"
-(cd .. && npm run postinstall && npm run build:app-deps)
-node_modules/.bin/tauri android build --apk --split-per-abi --target aarch64 x86_64 --ci
+if [ "${1:-}" = "--arm64-only" ]; then
+    test -s web/index.html
+    node_modules/.bin/tauri android build --apk --split-per-abi --target aarch64 --ci --config '{"build":{"beforeBuildCommand":""}}'
+    abis=arm64
+else
+    (cd .. && npm run postinstall && npm run build:app-deps)
+    node_modules/.bin/tauri android build --apk --split-per-abi --target aarch64 x86_64 --ci
+    abis="arm64 x86_64"
+fi
 version=$(node -p 'require("./src-tauri/tauri.conf.json").version')
-for abi in arm64 x86_64; do
+for abi in $abis; do
     bash sign-android "src-tauri/gen/android/app/build/outputs/apk/$abi/release/app-$abi-release-unsigned.apk" "paseo-rust-android-$abi-$version.apk"
 done
+if [ "$abis" = arm64 ]; then
+    apk="paseo-rust-android-arm64-$version.apk"
+    unzip -tq "$apk"
+    test "$(unzip -Z1 "$apk" | awk -F/ '/^lib\/.*\.so$/ {print $2}' | sort -u)" = arm64-v8a
+fi

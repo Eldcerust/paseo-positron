@@ -21,3 +21,4 @@ ios-toolchain/*
 webkit-test/
 smoke.png
 src-tauri/gen/android/.kotlin/
+src-tauri/gen/android/buildSrc/.kotlin/
