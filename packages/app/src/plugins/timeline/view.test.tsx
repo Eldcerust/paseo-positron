@@ -236,6 +236,36 @@ describe("PluginTimelineItemView", () => {
     expect(container.textContent).toBe("8.3 tok/s · 19 output tokens");
   });
 
+  it("identifies a blocked plugin and lets the user allow it inline", async () => {
+    pluginExecutionApprovals.setDecision("host-1", "shell-yeah", "declined");
+    const container = document.createElement("div");
+    containers.push(container);
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    roots.push(root);
+    const blockedItem = {
+      ...timelineItem,
+      pluginId: "shell-yeah",
+      itemKind: "run",
+      data: { runId: "r-1" },
+    };
+
+    await act(async () =>
+      root.render(<PluginTimelineItemView serverId="host-1" agentId="agent-1" item={blockedItem} />),
+    );
+
+    expect(container.textContent).toContain("shell-yeah");
+    expect(container.textContent).toContain("App code for this plugin is blocked on this device.");
+    expect(container.textContent).not.toContain("Plugin timeline item unavailable.");
+
+    const allowButton = container.querySelector(
+      '[data-testid="plugin-timeline-blocked-allow"]',
+    ) as HTMLButtonElement | null;
+    expect(allowButton).not.toBeNull();
+    await act(async () => allowButton!.click());
+    expect(pluginExecutionApprovals.getDecision("host-1", "shell-yeah")).toBe("approved");
+  });
+
   it("validates and renders the matching plugin component", async () => {
     pluginRegistry.installCatalog(
       "host-1",

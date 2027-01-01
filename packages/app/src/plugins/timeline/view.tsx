@@ -1,15 +1,18 @@
 import type { PluginTimelineItemProps } from "@getpaseo/plugin/client";
 import type { PluginTheme } from "@getpaseo/plugin";
-import React, { type ComponentType, type CSSProperties, useMemo } from "react";
-import { Text } from "react-native";
+import React, { type ComponentType, type CSSProperties, useCallback, useMemo } from "react";
+import { useTranslation } from "react-i18next";
+import { Text, View } from "react-native";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import { createAssistantImageOccurrenceKey } from "@/assistant-image/acquisition-cache";
 import { MarkdownOccurrenceContext } from "@/components/markdown/occurrence-context";
+import { Button } from "@/components/ui/button";
 import { useIsCompactFormFactor } from "@/constants/layout";
 import { isWeb } from "@/constants/platform";
 import { useHosts } from "@/runtime/host-runtime";
 import type { Theme } from "@/styles/theme";
 import type { PluginTimelineStreamItem } from "@/types/stream";
+import { pluginExecutionApprovals, usePluginExecutionDecision } from "../execution-approval";
 import { useInstalledPlugin } from "../registry";
 import { PluginInstallationProvider } from "../installation-provider";
 import { SurfaceErrorBoundary } from "../surface-error-boundary";
@@ -27,6 +30,37 @@ const webTimelineTextStyle: CSSProperties = { display: "contents", wordBreak: "b
 
 function TimelineItemUnavailable() {
   return <Text style={styles.unavailable}>Plugin timeline item unavailable.</Text>;
+}
+
+function BlockedTimelineItem({ serverId, pluginId }: { serverId: string; pluginId: string }) {
+  const { t } = useTranslation();
+  const allowPlugin = useCallback(() => {
+    pluginExecutionApprovals.setDecision(serverId, pluginId, "approved");
+  }, [pluginId, serverId]);
+
+  return (
+    <View style={styles.blocked} testID="plugin-timeline-blocked">
+      <Text style={styles.unavailable}>
+        {pluginId} · {t("settings.plugins.clientExecution.surfaceBlocked")}
+      </Text>
+      <Button
+        variant="outline"
+        size="sm"
+        onPress={allowPlugin}
+        testID="plugin-timeline-blocked-allow"
+      >
+        {t("settings.plugins.clientExecution.allowAction")}
+      </Button>
+    </View>
+  );
+}
+
+function TimelineItemFallback({ serverId, pluginId }: { serverId: string; pluginId: string }) {
+  const decision = usePluginExecutionDecision(serverId, pluginId);
+  if (decision === "declined") {
+    return <BlockedTimelineItem serverId={serverId} pluginId={pluginId} />;
+  }
+  return <TimelineItemUnavailable />;
 }
 
 function parseRendererData(
@@ -83,7 +117,7 @@ function PluginTimelineItemBody({
     const fallback = postReplyFallback(item, agentId);
     if (fallback === "empty") return null;
     if (fallback) return <Text style={styles.unavailable}>{fallback.text}</Text>;
-    return <TimelineItemUnavailable />;
+    return <TimelineItemFallback serverId={serverId} pluginId={item.pluginId} />;
   }
 
   const Component = renderer.Component as ComponentType<PluginTimelineItemProps>;
@@ -129,6 +163,13 @@ export function PluginTimelineItemView(props: {
 const styles = StyleSheet.create((theme) => ({
   unavailable: {
     color: theme.colors.foregroundMuted,
+    paddingVertical: theme.spacing[2],
+  },
+  blocked: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: theme.spacing[2],
     paddingVertical: theme.spacing[2],
   },
 }));
