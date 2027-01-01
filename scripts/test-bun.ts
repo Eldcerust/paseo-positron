@@ -58,7 +58,9 @@ const systemBin = path.join(temporary, "bin");
 mkdirSync(systemBin);
 symlinkSync(path.join(bundle, "paseo-bun"), binary);
 for (const command of ["git", "bash", "sh", "env", "ps", "kill", "uname", "which"]) {
-  symlinkSync(`/usr/bin/${command}`, path.join(systemBin, command));
+  const executable = Bun.which(command, { PATH: "/usr/bin:/bin" });
+  assert.ok(executable, `Missing system command: ${command}`);
+  symlinkSync(executable, path.join(systemBin, command));
 }
 // No credentials, user configuration, Node or Bun installation are inherited.
 const env = {
