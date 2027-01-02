@@ -1678,38 +1678,77 @@ export function createPluginWorker(options: {
 
 /** Serves the daemon over this process's IPC channel. `load` turns the received bundle into the plugin. */
 export function runPluginProcess(load: (bundle: string) => PluginServerContribution): void {
-  let worker: ReturnType<typeof createPluginWorker> | null = null;
+  const receivers = new Map<number, (raw: unknown) => void>();
   let closedByShutdown = false;
+  process.once("disconnect", () => {
+    if (!closedByShutdown) process.exit(0);
+  });
+  let proxy: Promise<void> | undefined;
+  function initializeProxy() {
+    return (proxy ??= import("../network/index.js").then(({ initializeEnvironmentProxy }) => {
+      initializeEnvironmentProxy();
+      return undefined;
+    }));
+  }
+  process.on("message", (raw) => {
+    // Dedicated workers keep their existing wire format. A shared host gives
+    // each launch a fresh slot so late replies cannot reach a reloaded plugin.
+    const shared =
+      raw &&
+      typeof raw === "object" &&
+      "slot" in raw &&
+      typeof raw.slot === "number" &&
+      "message" in raw
+        ? raw
+        : null;
+    const slot = shared ? Number(shared.slot) : 0;
+    const request = shared ? shared.message : raw;
+    let receive = receivers.get(slot);
+    if (!receive) {
+      if (shared && (request as PluginProcessRequest)?.type !== "initialize") return;
+      receive = createReceiver(load, initializeProxy, {
+        send(message, callback) {
+          const frame = slot ? { slot, message } : message;
+          if (callback) process.send?.(frame, () => callback());
+          else process.send?.(frame);
+        },
+        disconnect() {
+          receivers.delete(slot);
+          if (slot) process.send?.({ slot, closed: true });
+          else {
+            closedByShutdown = true;
+            process.disconnect();
+          }
+        },
+      });
+      receivers.set(slot, receive);
+    }
+    receive(request);
+  });
+}
+
+function createReceiver(
+  load: (bundle: string) => PluginServerContribution,
+  initializeProxy: () => Promise<void>,
+  transport: Omit<PluginWorkerChannel, "onMessage">,
+) {
+  let worker: ReturnType<typeof createPluginWorker> | null = null;
   const handlers = new Set<(message: PluginProcessRequest) => void>();
   const channel: PluginWorkerChannel = {
-    send(message, callback) {
-      if (callback) process.send?.(message, () => callback());
-      else process.send?.(message);
-    },
+    ...transport,
     onMessage(handler) {
       handlers.add(handler);
       return () => {
         handlers.delete(handler);
       };
     },
-    disconnect() {
-      closedByShutdown = true;
-      process.disconnect();
-    },
   };
-  // The daemon worker owns this process through the IPC channel. When the channel closes without
-  // this process closing it (the worker crashed or was killed), nothing can reach the plugin any
-  // more, so exit instead of running on as an orphan. A normal shutdown closes the channel itself
-  // and lets work still in flight finish.
-  process.once("disconnect", () => {
-    if (!closedByShutdown) process.exit(0);
-  });
   let initializing: Promise<void> | null = null;
   const queuedMessages: unknown[] = [];
   const deliverMessage = (raw: unknown) => {
     if (worker) for (const handler of handlers) handler(raw as PluginProcessRequest);
   };
-  process.on("message", (raw) => {
+  return (raw: unknown) => {
     if (initializing) {
       queuedMessages.push(raw);
       return;
@@ -1720,8 +1759,7 @@ export function runPluginProcess(load: (bundle: string) => PluginServerContribut
         const bundle = parsed.data.bundle;
         initializing = (async () => {
           try {
-            const { initializeEnvironmentProxy } = await import("../network/index.js");
-            initializeEnvironmentProxy();
+            await initializeProxy();
             worker = createPluginWorker({ channel, contribute: load(bundle) });
             deliverMessage(raw);
             for (const queued of queuedMessages.splice(0)) deliverMessage(queued);
@@ -1736,7 +1774,7 @@ export function runPluginProcess(load: (bundle: string) => PluginServerContribut
       }
     }
     deliverMessage(raw);
-  });
+  };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) runPluginProcess(evaluateBundle);
