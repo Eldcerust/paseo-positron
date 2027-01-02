@@ -1,0 +1,16 @@
+{"run":0,"mode":"after","ms":0.76,"calls":0,"reused":10000}
+{"run":0,"mode":"before","ms":15.695,"calls":10000,"reused":0}
+{"run":1,"mode":"before","ms":14.534,"calls":10000,"reused":0}
+{"run":1,"mode":"after","ms":0.536,"calls":0,"reused":10000}
+{"run":2,"mode":"after","ms":0.536,"calls":0,"reused":10000}
+{"run":2,"mode":"before","ms":10.916,"calls":10000,"reused":0}
+{"run":3,"mode":"before","ms":13.725,"calls":10000,"reused":0}
+{"run":3,"mode":"after","ms":0.672,"calls":0,"reused":10000}
+{"run":4,"mode":"after","ms":0.613,"calls":0,"reused":10000}
+{"run":4,"mode":"before","ms":13.179,"calls":10000,"reused":0}
+{"run":5,"mode":"before","ms":11.707,"calls":10000,"reused":0}
+{"run":5,"mode":"after","ms":0.523,"calls":0,"reused":10000}
+{"run":6,"mode":"after","ms":0.481,"calls":0,"reused":10000}
+{"run":6,"mode":"before","ms":13.639,"calls":10000,"reused":0}
+{"run":7,"mode":"before","ms":10.439,"calls":10000,"reused":0}
+{"run":7,"mode":"after","ms":0.503,"calls":0,"reused":10000}

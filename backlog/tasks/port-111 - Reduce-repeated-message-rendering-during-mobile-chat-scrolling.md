@@ -2,10 +2,14 @@
 id: PORT-111
 title: Reduce repeated message rendering during mobile chat scrolling
 status: In Progress
-updated_date: '2027-01-02T10:30:04Z'
 assignee: []
 created_date: '2027-01-02T09:08:48Z'
-labels: [mobile, performance]
+updated_date: '2027-01-02T13:09:06Z'
+field_updated_at:
+  content: '2027-01-02T13:09:06.468Z'
+labels:
+  - mobile
+  - performance
 dependencies: []
 priority: high
 ordinal: 111000
@@ -30,10 +34,6 @@ Scrolling up and down through the same chat can make every message appear to ren
 - [ ] #3 Compare before and after on both platforms and preserve bounded memory, scroll position and live updates.
 <!-- AC:END -->
 
-## Investigation notes
-
-Start in `packages/app/src/agent-stream/strategy-web.tsx`. Compare the virtual history rows (overscan 8) with the mounted history and live head. Track stable message IDs through each range change and profile `stream-row.tsx`.
-
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
@@ -50,4 +50,10 @@ After Build 26, traced the memoized StreamRow in a separate Chromium run with 20
 Build 27 includes the footer fix. On the software-rendered Android emulator, two opposite swipes gave 37 janky frames out of 39 (median 77 ms, p95 150 ms). The React render improvement does not establish smoother device scrolling. Repeat with hardware GPU traces and long mixed histories.
 
 Prepending history rerendered 1 of 20 original rows, down from 10. No original assistant rows rerendered. See docs/performance/build27/README.md for recorded traces.
+
+Preserved per-host transform identity on unrelated registry changes. 1,000 synthetic rows over 10 updates went from 10,000 repeat transforms to zero, median 13.179 to 0.536 ms. See docs/performance/timeline-projection. Physical scroll and frame tracing still pending.
 <!-- SECTION:NOTES:END -->
+
+## Investigation notes
+
+Start in `packages/app/src/agent-stream/strategy-web.tsx`. Compare the virtual history rows (overscan 8) with the mounted history and live head. Track stable message IDs through each range change and profile `stream-row.tsx`.

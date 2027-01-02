@@ -120,9 +120,11 @@ function transformSourceItem(
   item: StreamItem,
   transformTimelineItem: TimelineItemTransform,
   assistantPhase: AssistantPhase,
-): StreamItem[] {
+): StreamItem[] | undefined {
   const source = sourceTimelineItem(item);
-  if (!source) return [item];
+  // No matching contribution means no plugin can observe this row. Avoid
+  // cloning and freezing its payload or allocating a cache entry for it.
+  if (!source || transformTimelineItem.accepts?.(source.type) === false) return undefined;
   const isStreamingThought = item.kind === "thought" && item.status === "loading";
   const isStreamingToolCall =
     item.kind === "tool_call" &&
@@ -168,17 +170,21 @@ export function projectPluginTimelineItems(
     bySource = new WeakMap();
     projectionCache.set(transformTimelineItem, bySource);
   }
-  let changed = false;
-  const projected = items.flatMap((item) => {
-    const cached = bySource.get(item)?.[assistantPhase];
-    if (cached) {
-      changed = changed || cached.length !== 1 || cached[0] !== item;
-      return cached;
+  let projected: StreamItem[] | undefined;
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i]!;
+    const cached = bySource.get(item);
+    let output = cached?.[assistantPhase];
+    if (!output) {
+      output = transformSourceItem(item, transformTimelineItem, assistantPhase);
+      if (output) bySource.set(item, { ...cached, [assistantPhase]: output });
     }
-    const output = transformSourceItem(item, transformTimelineItem, assistantPhase);
-    bySource.set(item, { ...bySource.get(item), [assistantPhase]: output });
-    changed = changed || output.length !== 1 || output[0] !== item;
-    return output;
-  });
-  return changed ? projected : items;
+    if (!output || (output.length === 1 && output[0] === item)) {
+      projected?.push(item);
+      continue;
+    }
+    projected ??= items.slice(0, i);
+    for (const row of output) projected.push(row);
+  }
+  return projected ?? items;
 }

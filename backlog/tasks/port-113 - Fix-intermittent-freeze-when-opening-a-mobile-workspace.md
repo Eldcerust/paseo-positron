@@ -2,10 +2,14 @@
 id: PORT-113
 title: Fix intermittent freeze when opening a mobile workspace
 status: In Progress
-updated_date: '2027-01-02T10:21:38Z'
 assignee: []
 created_date: '2027-01-02T09:11:50Z'
-labels: [mobile, performance]
+updated_date: '2027-01-02T13:09:07Z'
+field_updated_at:
+  content: '2027-01-02T13:09:07.371Z'
+labels:
+  - mobile
+  - performance
 dependencies: []
 priority: high
 ordinal: 113000
@@ -52,4 +56,6 @@ Production web exports in mobile Chromium, 390 × 844, 4× CPU throttling, local
 The prefetch-only trial had a median first visible target of 834 ms. Build 26 also reduces the initial mount under PORT-111. The intermittent 3–5 second freeze did not reproduce here. Native device and slow-link checks remain open.
 
 Three synthetic runs per version showed cold median 854 to 729 ms. The device freeze remains unconfirmed. See docs/performance/build27/README.md for recorded traces.
+
+Skip cloning rows with no matching plugin and allocate projected arrays only for changed output. 2,500 synthetic unmatched rows took 1.640 ms before and 0.0895 ms after. See docs/performance/timeline-projection. This does not explain the full 3–5 second delay. Device navigation and request timing still pending.
 <!-- SECTION:NOTES:END -->
