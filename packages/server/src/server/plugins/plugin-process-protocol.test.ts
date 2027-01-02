@@ -215,6 +215,16 @@ const VALID_MESSAGES: unknown[] = [
   { type: "paseo_close" },
 ];
 
+const VALID_INITIALIZE = {
+  type: "initialize",
+  pluginId: "my-plugin",
+  bundle: "module.exports = {}",
+  appVersion: "1.0.0",
+  pluginDirectory: "/plugins/my-plugin",
+  dataDir: "/data/my-plugin",
+  host: { id: "local", label: "Local" },
+};
+
 const VALID_REQUESTS: unknown[] = [
   {
     type: "tool.call",
@@ -260,21 +270,8 @@ const VALID_REQUESTS: unknown[] = [
     request: { launch: VALID_INSTALL_LAUNCH, installedVersion: "1.2.3" },
   },
   { type: "provider.installation.cancel", requestId: "req-1" },
-  {
-    type: "initialize",
-    pluginId: "my-plugin",
-    bundle: "module.exports = {}",
-    appVersion: "1.0.0",
-    pluginDirectory: "/plugins/my-plugin",
-  },
-  {
-    type: "initialize",
-    pluginId: "my-plugin",
-    bundle: "module.exports = {}",
-    appVersion: "1.0.0",
-    pluginDirectory: "/plugins/my-plugin",
-    settingsDirectory: "/settings/my-plugin",
-  },
+  VALID_INITIALIZE,
+  { ...VALID_INITIALIZE, settingsDirectory: "/settings/my-plugin" },
   {
     type: "provider.catalog_key",
     requestId: "req-1",
@@ -545,6 +542,23 @@ describe("plugin-process-protocol fast parsers parity", () => {
 
   it("matches PluginProcessRequestSchema.safeParse for all valid request variants", () => {
     for (const request of VALID_REQUESTS) {
+      expectRequestParity(request);
+    }
+  });
+
+  it("rejects missing or malformed worker initialization fields like the schema", () => {
+    const { dataDir, host, ...incomplete } = VALID_INITIALIZE;
+    for (const fields of [
+      {},
+      { host },
+      { dataDir },
+      { dataDir: "", host },
+      { dataDir, host: { id: "", label: "Local" } },
+      { dataDir, host: { id: "local" } },
+      { dataDir, host: { ...host, extra: true } },
+    ]) {
+      const request = { ...incomplete, ...fields };
+      expect(parsePluginProcessRequest(request).success).toBe(false);
       expectRequestParity(request);
     }
   });
