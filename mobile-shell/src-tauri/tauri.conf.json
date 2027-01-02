@@ -34,7 +34,7 @@
       "icons/icon.ico"
     ],
     "android": {
-      "versionCode": 1023,
+      "versionCode": 1024,
       "debugApplicationIdSuffix": ".debug"
     }
   }
