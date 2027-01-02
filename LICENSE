@@ -1,11 +1,18 @@
 Copyright (c) 2025-present Mohamed Boudra
+Portions Copyright (c) Marcel Wysocki (maci0) and paseo-bun contributors
+Portions Copyright (c) 2026-present Eldcerust and Paseo Positron contributors
+
+This repository (Paseo Positron) is a modified derivative work of Paseo
+(https://github.com/getpaseo/paseo) and incorporates Bun, ElysiaJS, and Tauri v2
+work from maci0/paseo and maci0/paseo-bun. See NOTICE for full attribution and
+change notices.
 
 Portions of this software are licensed as follows:
 
-* Third-party components incorporated into Paseo remain licensed under
-  the licenses provided by their respective copyright holders.
-* Except for those third-party components, Paseo is licensed under the
-  Apache License, Version 2.0, reproduced below.
+* Third-party components incorporated into Paseo and Paseo Positron remain
+  licensed under the licenses provided by their respective copyright holders.
+* Except for those third-party components, Paseo and Paseo Positron are
+  licensed under the Apache License, Version 2.0, reproduced below.
 
 
                                  Apache License

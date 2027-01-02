@@ -17,7 +17,7 @@ import { createRequire } from "node:module";
 import { precompressAssets } from "./precompress-assets.mjs";
 
 const root = path.resolve(import.meta.dir, "..");
-const output = path.join(root, "dist/paseo-bun");
+const output = path.join(root, "dist/paseo-positron");
 function run(command: string, args: string[]) {
   execFileSync(command, args, {
     cwd: root,
@@ -77,6 +77,7 @@ for (const file of files) {
   }
 }
 cpSync(path.join(root, "LICENSE"), path.join(output, "LICENSE"));
+cpSync(path.join(root, "NOTICE"), path.join(output, "NOTICE"));
 const packagedWebUi = path.join(output, "packages/server/dist/server/web-ui");
 cpSync(path.join(root, "packages/app/dist"), packagedWebUi, { recursive: true });
 await precompressAssets(packagedWebUi, { brotliQuality: 5 });
@@ -172,16 +173,16 @@ execFileSync(
     "--trim",
     "--aot-allow-code-from-disk",
     "--outfile",
-    process.platform === "win32" ? "paseo-bun.exe" : "paseo-bun",
+    process.platform === "win32" ? "paseo-positron-cli.exe" : "paseo-positron-cli",
   ],
   { cwd: output, stdio: "inherit" },
 );
-console.log(`Built native AOT ${output}/paseo-bun; distribute the entire directory.`);
+console.log(`Built native AOT ${output}/paseo-positron-cli; distribute the entire directory.`);
 const upstreamVersion = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")).version;
 const version = JSON.parse(
   readFileSync(path.join(root, "packages/desktop-bun/package.json"), "utf8"),
 ).version;
-const archive = `paseo-bun-${version}-${process.platform}-${process.arch}-aot.tar.gz`;
+const archive = `paseo-positron-cli-${version}-${process.platform}-${process.arch}-aot.tar.gz`;
 const info = {
   version,
   upstreamVersion,
@@ -204,7 +205,7 @@ const info = {
 writeFileSync(path.join(output, "build-info.json"), JSON.stringify(info, null, 2) + "\n");
 cpSync(path.join(root, "docs/bun-dist.md"), path.join(output, "README.md"));
 const archivePath = path.join(root, "dist", archive);
-run("tar", ["-C", path.join(root, "dist"), "-czf", path.relative(root, archivePath), "paseo-bun"]);
+run("tar", ["-C", path.join(root, "dist"), "-czf", path.relative(root, archivePath), "paseo-positron"]);
 const checksum = createHash("sha256").update(readFileSync(archivePath)).digest("hex");
 writeFileSync(archivePath + ".sha256", `${checksum}  ${archive}\n`);
 console.log(`Distribution: ${archivePath} (SHA-256 alongside)`);

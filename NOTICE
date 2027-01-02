@@ -1,0 +1,71 @@
+Paseo Positron
+Copyright (c) 2026-present Eldcerust and Paseo Positron contributors
+https://github.com/Eldcerust/paseo-positron
+
+This product is a derivative work of Paseo and incorporates prior Bun, ElysiaJS,
+and Tauri v2 work as credited below. It is distributed under the Apache License,
+Version 2.0 (see LICENSE).
+
+================================================================================
+Upstream Project
+================================================================================
+
+Paseo
+Copyright (c) 2025-present Mohamed Boudra and Paseo contributors
+https://github.com/getpaseo/paseo
+Licensed under the Apache License, Version 2.0.
+
+Baseline upstream commit integrated into Paseo Positron:
+852df24f1313a30c5b1df462e2ddb06a012b0510
+
+"Paseo" is the name of the upstream project created by Mohamed Boudra. Under
+Section 6 of the Apache License, Version 2.0, this derivative work does not
+claim endorsement by or affiliation with the upstream project.
+
+================================================================================
+Prior Fork & Runtime Work
+================================================================================
+
+paseo-bun / Bun + ElysiaJS + Tauri v2 port
+Copyright (c) Marcel Wysocki (maci0) and contributors
+https://github.com/maci0/paseo
+https://github.com/maci0/paseo-bun
+
+dsh-bun (runtime-assets layout and node-pty EAGAIN adapter)
+https://github.com/evinelias/dsh-bun
+https://github.com/maci0/dsh-bun
+The bundled node-pty EAGAIN adapter is used under the MIT License.
+
+================================================================================
+Modifications in Paseo Positron
+================================================================================
+
+Maintained by Eldcerust (https://github.com/Eldcerust/paseo-positron), including:
+- Ongoing upstream Paseo integration and branding for Paseo Positron
+- Desktop Bun AOT + ElysiaJS + Tauri v2 packaging and multi-target build scripts
+- Daemon HTTP routing migration to ElysiaJS (packages/server/src/server/http-router.ts)
+- iOS and Android Tauri mobile shell (mobile-shell/) and catalog cache handling
+- Runtime, terminal lifecycle, workspace observation, and rendering optimizations
+
+================================================================================
+Bundled Mobile Tools Plugin Clients (mobile-shell/tools-clients/)
+================================================================================
+
+The iOS and Android mobile builds embed unmodified client bundles alongside
+their respective MIT license files:
+
+- Pill Hub (pill-hub.js, pill-hub.LICENSE)
+  Copyright (c) 2026 Eldcerust — MIT License
+
+- Shell Yeah (shell-yeah.js, shell-yeah.LICENSE)
+  Copyright (c) 2026 Steve Castaneda — MIT License
+
+- Workspace Links Fork (workspace-links-fork.js, workspace-links-fork.LICENSE)
+  Copyright (c) 2026 Steve Castaneda — MIT License
+
+================================================================================
+Third-Party Dependencies
+================================================================================
+
+All other third-party components and dependencies remain copyrighted by their
+respective holders and licensed under the terms distributed with each package.
