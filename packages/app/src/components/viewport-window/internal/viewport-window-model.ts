@@ -2,6 +2,7 @@ import { flushSync } from "react-dom";
 import {
   computeReach,
   createViewportWindowCore,
+  type CellBounds,
   type ViewportWindowCellRegistry,
 } from "./viewport-window-core";
 
@@ -13,8 +14,8 @@ export interface ViewportWindowModel extends ViewportWindowCellRegistry<HTMLElem
 /**
  * Web DOM host adapter for `ViewportWindow`.
  *
- * Cells are measured on the next frame after layout changes or a scroll that consumes part
- * of the overscan. Measure immediately when a cell appears or the viewport grows or becomes
+ * Measure on layout changes and reuse content coordinates when only the scroll offset
+ * changes. Measure immediately when a cell appears or the viewport grows or becomes
  * visible, so the next paint has no empty space.
  *
  * An IntersectionObserver would replace most of this, but while one is observing, Chromium runs a
@@ -27,15 +28,26 @@ export function createViewportWindowModel(): ViewportWindowModel {
   let measuredScrollTop = 0;
   let scrollThreshold = 0;
 
-  const core = createViewportWindowCore<HTMLElement>({
+  // Keep positions relative to the scrolling content. A scroll moves the viewport,
+  // while layout, reordering and resize invalidate the positions themselves.
+  let positions = new WeakMap<HTMLElement, CellBounds>();
+  const core = createViewportWindowCore<HTMLElement, number>({
     measureReach() {
-      const bounds = viewport?.getBoundingClientRect();
-      if (!bounds) return null;
-      return computeReach(bounds.top, bounds.height);
+      if (!viewport) return null;
+      const height = viewport.clientHeight;
+      const reach = computeReach(viewport.scrollTop, height);
+      return reach && { ...reach, retain: height };
     },
-    measureCell(node) {
+    beginMeasurePass() {
+      return viewport ? viewport.getBoundingClientRect().top - viewport.scrollTop : null;
+    },
+    measureCell(node, origin) {
+      const cached = positions.get(node);
+      if (cached) return cached;
       const rect = node.getBoundingClientRect();
-      return { top: rect.top, bottom: rect.bottom, height: rect.height };
+      const bounds = { top: rect.top - origin, bottom: rect.bottom - origin, height: rect.height };
+      positions.set(node, bounds);
+      return bounds;
     },
     isNodeFocused(node) {
       return node.contains(document.activeElement);
@@ -44,6 +56,7 @@ export function createViewportWindowModel(): ViewportWindowModel {
       sizes?.observe(node);
     },
     onCellDetach(node) {
+      positions.delete(node);
       sizes?.unobserve(node);
     },
   });
@@ -62,12 +75,18 @@ export function createViewportWindowModel(): ViewportWindowModel {
     if (!scheduledUpdate) scheduledUpdate = requestAnimationFrame(update);
   }
 
+  function invalidateLayout(): void {
+    positions = new WeakMap();
+    scheduleUpdate();
+  }
+
   function handleScroll(): void {
     if (scheduledUpdate || !viewport) return;
     if (Math.abs(viewport.scrollTop - measuredScrollTop) >= scrollThreshold) scheduleUpdate();
   }
 
   function handleSizes(entries: ResizeObserverEntry[]): void {
+    positions = new WeakMap();
     const viewportEntry = entries.find((entry) => entry.target === viewport);
     // Resize callbacks run before paint, so committing here shows no empty frame.
     if (viewportEntry && viewportEntry.contentRect.height > 0) {
@@ -77,11 +96,12 @@ export function createViewportWindowModel(): ViewportWindowModel {
   }
 
   function attachViewport(node: HTMLElement): () => void {
+    positions = new WeakMap();
     viewport = node;
     sizes = new ResizeObserver(handleSizes);
     sizes.observe(node);
     for (const cell of core.getAttachedNodes()) sizes.observe(cell);
-    const changes = new MutationObserver(scheduleUpdate);
+    const changes = new MutationObserver(invalidateLayout);
     changes.observe(node, { childList: true, subtree: true });
     node.addEventListener("scroll", handleScroll, { passive: true });
     // Focus has reached its next element by the following frame.
@@ -100,5 +120,5 @@ export function createViewportWindowModel(): ViewportWindowModel {
     };
   }
 
-  return { attachViewport, notifyContentLayout: scheduleUpdate, createCell: core.createCell };
+  return { attachViewport, notifyContentLayout: invalidateLayout, createCell: core.createCell };
 }

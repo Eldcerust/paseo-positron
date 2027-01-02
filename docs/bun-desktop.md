@@ -73,6 +73,18 @@ ln -sfn "$install_dir/paseo-positron-cli" "$HOME/.local/bin/paseo-positron-cli"
 paseo-positron
 ```
 
+### Linux scrolling
+
+For a one-launch comparison, quit the desktop window, then right-click the
+installed KDE launcher and select **Try accelerated scrolling (experimental)**.
+The portable executable accepts the same option as `--accelerated`. WebKitGTK
+chooses the rendering backend. An explicit `WEBKIT_DISABLE_COMPOSITING_MODE`
+environment setting takes precedence.
+
+WebKitGTK 2.54.6 has hung during threaded scrolling. Save edits before testing.
+If the window stalls, quit and reopen normally to restore the default workaround.
+The desktop window and the daemon have separate lifetimes.
+
 ## Runtime
 
 The native window starts its sibling AOT executable in `ui-host` mode. Elysia

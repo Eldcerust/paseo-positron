@@ -15,6 +15,8 @@ export interface CellSnapshot {
 export const INITIAL_CELL: CellSnapshot = { mounted: false, measured: null };
 
 export interface Reach {
+  /** Extra space for already-near cells so reversing direction does not remount them. */
+  retain?: number;
   top: number;
   bottom: number;
 }
@@ -66,6 +68,7 @@ export interface ViewportWindowCore<Node = unknown> extends ViewportWindowCellRe
 }
 
 interface AttachedCell {
+  readonly near: boolean;
   setNear: (near: boolean) => void;
   recordHeight: (height: number) => void;
 }
@@ -117,10 +120,11 @@ export function createViewportWindowCore<Node, MeasureContext = void>(
     for (const [node, cell] of cells) {
       const bounds = host.measureCell(node, context);
       if (!bounds) continue;
+      const retain = cell.near ? (reach.retain ?? 0) : 0;
       measured.push({
         cell,
         height: bounds.height,
-        near: isWithinReach(bounds.top, bounds.bottom, reach),
+        near: isWithinReach(bounds.top - retain, bounds.bottom + retain, reach),
       });
     }
     for (const { cell, height, near } of measured) {
@@ -143,13 +147,17 @@ export function createViewportWindowCore<Node, MeasureContext = void>(
 
     function settle(): void {
       if (!node) return;
-      const mounted = near || holds > 0 || focused || (host.isNodeFocused?.(node) ?? false);
+      const mounted =
+        near || holds > 0 || focused || (snapshot.mounted && host.isNodeFocused?.(node) === true);
       if (mounted === snapshot.mounted) return;
       snapshot = { ...snapshot, mounted };
       publish(snapshot);
     }
 
     const attached: AttachedCell = {
+      get near() {
+        return near;
+      },
       setNear(next) {
         near = next;
         settle();
@@ -157,6 +165,7 @@ export function createViewportWindowCore<Node, MeasureContext = void>(
       // A hidden container reports zero, which is not a height to come back to.
       recordHeight(height) {
         if (!snapshot.mounted || height <= 0) return;
+        if (snapshot.measured?.height === height && snapshot.measured.estimate === estimate) return;
         snapshot = { ...snapshot, measured: { height, estimate } };
       },
     };

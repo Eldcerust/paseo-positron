@@ -1517,6 +1517,22 @@ describe.each([true, false])("workspace scrolling (compact: %s)", (compact) => {
     expect(list.scrollHeight).toBeGreaterThan(list.clientHeight);
     const first = visible()[0];
     expect(first).toContain("folder-00-");
+    // Two quick reversals in the short viewport from the desktop recording.
+    // Count actual row elements so an unmount/remount of the same ID is visible.
+    const seen = new Set(rows());
+    const initialSize = seen.size;
+    for (let pass = 0; pass < 2; pass++) {
+      for (const offset of [60, 120, 180, 240, 300, 360, 300, 240, 180, 120, 60, 0]) {
+        await act(async () => {
+          list.scrollTop = offset;
+          await nextFrame();
+          await nextFrame();
+        });
+        for (const row of rows()) seen.add(row);
+      }
+    }
+    expect(visible()[0]).toBe(first);
+    expect(seen.size - initialSize).toBeLessThanOrEqual(folders === 3 ? 0 : 8);
     // The test theme gives mounted rows different heights from their placeholders.
     // Re-read the extent on each jump as more folders acquire measured heights.
     for (const fraction of [0.5, 1, 0]) {

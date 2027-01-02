@@ -8,3 +8,8 @@ Terminal=false
 Categories=Development;
 StartupWMClass=sh.paseo.positron
 StartupNotify=true
+Actions=Accelerated;
+
+[Desktop Action Accelerated]
+Name=Try accelerated scrolling (experimental)
+Exec=paseo-positron --accelerated

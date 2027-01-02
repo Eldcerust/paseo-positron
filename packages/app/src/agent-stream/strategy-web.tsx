@@ -42,6 +42,32 @@ import { useChatColumnRailCssPadding } from "@/chat-rail";
 import { CHAT_COLUMN_BASE_GUTTER } from "@/chat-rail/gutters";
 import { useScrollToMessage } from "./use-scroll-to-message.web";
 
+// While reading, let the eight-row buffer vary between four and twelve rows.
+// When following output, always fill the full buffer above the latest message.
+function bufferedHistoryRange(
+  range: VirtualRange,
+  previous: number[],
+  following: boolean,
+): number[] {
+  const { startIndex, endIndex, count, overscan } = range;
+  const first = previous[0];
+  const last = previous.at(-1);
+  const margin = Math.floor(overscan / 2);
+  if (
+    following ||
+    first === undefined ||
+    last === undefined ||
+    last >= count ||
+    first > Math.max(0, startIndex - margin) ||
+    last < Math.min(count - 1, endIndex + margin) ||
+    startIndex - first > overscan + margin ||
+    last - endIndex > overscan + margin
+  ) {
+    return defaultRangeExtractor(range);
+  }
+  return previous;
+}
+
 interface CreateWebStreamStrategyInput {
   isMobileBreakpoint: boolean;
 }
@@ -451,6 +477,45 @@ function BottomOverlaySpacer({ height }: { height: number }) {
   return height > 0 ? <div style={style} /> : null;
 }
 
+// TanStack clamps the range to the last virtual row even when the latest
+// cards fill several screens below it. Avoid starting those plugin effects
+// before first paint. Then prepare nearby history even without user input.
+function useDeferredPluginHistory(
+  virtualizer: Virtualizer<HTMLElement, Element>,
+  segments: StreamRenderInput["segments"],
+  findIndexes: readonly number[] | null,
+  isActive: boolean,
+) {
+  const [revealed, setRevealed] = useState(false);
+  const deferHistory =
+    !revealed &&
+    !findIndexes &&
+    segments.historyVirtualized.length > 0 &&
+    segments.historyMounted.some((item) => item.kind === "plugin");
+  useEffect(() => {
+    if (!isActive || !deferHistory) return;
+    let frame = window.requestAnimationFrame(() => {
+      frame = window.requestAnimationFrame(() => setRevealed(true));
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [deferHistory, isActive]);
+  const revealNearbyHistory = useStableEvent((container: HTMLElement) => {
+    if (!deferHistory) return;
+    const boundary = virtualizer.getTotalSize();
+    if (container.scrollTop <= boundary + container.clientHeight) setRevealed(true);
+  });
+  const checkHistoryFill = useStableEvent(
+    (container: HTMLElement, height: number, following: boolean) => {
+      if (revealed || !segments.historyVirtualized.length) return;
+      // Keep rows available after a find, and fill before paint if the cards
+      // collapse or the viewport grows enough to expose the preceding history.
+      if (!deferHistory || height <= 2 * container.clientHeight) setRevealed(true);
+      else if (!following) revealNearbyHistory(container);
+    },
+  );
+  return { deferHistory, revealNearbyHistory, checkHistoryFill };
+}
+
 function WebStreamViewport(props: StreamRenderInput & { isMobileBreakpoint: boolean }) {
   const {
     segments: inputSegments,
@@ -603,6 +668,9 @@ function WebStreamViewport(props: StreamRenderInput & { isMobileBreakpoint: bool
       return indexes.get(id) ?? -1;
     };
   }, [historyVirtualized]);
+  // Preserve index identity across short scrolls so TanStack can reuse virtual
+  // items and the layout effect can skip remeasuring unchanged messages.
+  const bufferedIndexes = useRef<number[]>([]);
   const rangeExtractor = useCallback(
     (range: VirtualRange): number[] => {
       // Busts TanStack's getVirtualIndexes memo when a post-commit check detects a stale projection.
@@ -649,7 +717,18 @@ function WebStreamViewport(props: StreamRenderInput & { isMobileBreakpoint: bool
         }
       }
       lastProjectedRangeOffsetRef.current = projectedRangeOffset;
-      const visible = defaultRangeExtractor(visibleRange);
+      // Below the virtual range only warm a few older cards. Keep the full
+      // buffer when the reader moves up or the viewport includes history.
+      const pastHistory =
+        followOutputRef.current &&
+        visibleRange.startIndex === range.count - 1 &&
+        segmentsRef.current.historyMounted.some((item) => item.kind === "plugin");
+      const visible = bufferedHistoryRange(
+        pastHistory ? { ...visibleRange, overscan: 2 } : visibleRange,
+        bufferedIndexes.current,
+        followOutputRef.current,
+      );
+      bufferedIndexes.current = visible;
       if (!chatFindRowIndexes?.length && (anchorIndex < 0 || visible.includes(anchorIndex))) {
         return visible;
       }
@@ -722,6 +801,12 @@ function WebStreamViewport(props: StreamRenderInput & { isMobileBreakpoint: bool
   // Scroll correction belongs to the viewport's committed layout. The virtualizer
   // otherwise writes scrollTop before React applies its new row positions.
   rowVirtualizer.shouldAdjustScrollPositionOnItemSizeChange = () => false;
+  const { deferHistory, revealNearbyHistory, checkHistoryFill } = useDeferredPluginHistory(
+    rowVirtualizer,
+    segments,
+    chatFindRowIndexes,
+    isActive,
+  );
   const virtualRows = rowVirtualizer.getVirtualItems();
   const virtualTotalSize = rowVirtualizer.getTotalSize();
   const getHistoryStartPaginationInput = useStableEvent((): HistoryStartPaginationInput | null => {
@@ -1079,6 +1164,7 @@ function WebStreamViewport(props: StreamRenderInput & { isMobileBreakpoint: bool
       Math.max(0, rowsHostHeight - virtualSpacerHeight) +
       auxiliaryHeight +
       CONTENT_PADDING_BOTTOM_PX;
+    checkHistoryFill(container, mountedRowHeightSum, followOutputRef.current);
     committedLayoutMetricsRef.current = {
       hasCommittedFlowHeight: true,
       virtualSpacerHeight,
@@ -1208,6 +1294,7 @@ function WebStreamViewport(props: StreamRenderInput & { isMobileBreakpoint: bool
   }, [
     cancelDeferredLayoutPass,
     contentWidth,
+    deferHistory,
     isActive,
     segments,
     virtualRows,
@@ -1225,9 +1312,13 @@ function WebStreamViewport(props: StreamRenderInput & { isMobileBreakpoint: bool
     rearmHistoryStartFromUserIntent();
   });
 
-  useEffect(() => {
-    if (revealInitialHistory) finishInitialFill();
-  }, [finishInitialFill, revealInitialHistory]);
+  // History readiness gates fetching older pages. Already delivered rows
+  // must be readable even if the host is still syncing the rest of the chat.
+  const hasMessages =
+    boundary.hasMountedHistory || boundary.hasVirtualizedHistory || boundary.hasLiveHead;
+  useLayoutEffect(() => {
+    if (revealInitialHistory || (isActive && hasMessages)) finishInitialFill();
+  }, [finishInitialFill, hasMessages, isActive, revealInitialHistory]);
 
   const handleDomScroll = useCallback(() => {
     const scrollContainer = scrollContainerRef.current;
@@ -1235,6 +1326,7 @@ function WebStreamViewport(props: StreamRenderInput & { isMobileBreakpoint: bool
       return;
     }
 
+    revealNearbyHistory(scrollContainer);
     const currentScrollTop = scrollContainer.scrollTop;
     const isAtBottom = isScrollContainerAtBottom(scrollContainer);
     const scrolledUp = currentScrollTop < lastKnownScrollTopRef.current - USER_SCROLL_DELTA_EPSILON;
@@ -1255,7 +1347,7 @@ function WebStreamViewport(props: StreamRenderInput & { isMobileBreakpoint: bool
     lastKnownScrollTopRef.current = currentScrollTop;
     lastClampedBaselineScrollTopRef.current = currentScrollTop;
     if (!followOutputRef.current && !isJumpSettling() && (scrolledUp || scrolledDown)) {
-      readingAnchor.scroll(currentScrollTop);
+      readingAnchor.scroll(currentScrollTop, scrollContainer.clientHeight);
     }
     updateScrollMetrics();
     evaluateHistoryStart();
@@ -1264,6 +1356,7 @@ function WebStreamViewport(props: StreamRenderInput & { isMobileBreakpoint: bool
     hasUpwardInputEvidence,
     isJumpSettling,
     readingAnchor,
+    revealNearbyHistory,
     rearmHistoryStartFromUserIntent,
     stopFollowingOutputFromUserIntent,
     updateScrollMetrics,
@@ -1816,12 +1909,7 @@ function WebStreamViewport(props: StreamRenderInput & { isMobileBreakpoint: bool
     ),
     [historyStartPaginationState, hasOlderHistory, canLoadEarlier, loadEarlierHistoryStart],
   );
-  const shouldRenderEmpty =
-    !boundary.hasMountedHistory &&
-    !boundary.hasVirtualizedHistory &&
-    !boundary.hasLiveHead &&
-    !liveAuxiliary &&
-    bottomOverlayInset === 0;
+  const shouldRenderEmpty = !hasMessages && !liveAuxiliary && bottomOverlayInset === 0;
 
   return (
     <div style={viewportStyle}>
@@ -1839,7 +1927,7 @@ function WebStreamViewport(props: StreamRenderInput & { isMobileBreakpoint: bool
           <div ref={rowsHostRef} style={streamRowsHostStyle}>
             <div ref={virtualSpacerRef} style={virtualRowsContainerStyle} />
             {[
-              ...virtualRows.map((virtualRow) => {
+              ...(deferHistory ? [] : virtualRows).map((virtualRow) => {
                 const item = segments.historyVirtualized[virtualRow.index];
                 if (!item) return null;
                 return (

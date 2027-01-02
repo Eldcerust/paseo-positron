@@ -91,8 +91,7 @@ it("reuses the web window for small scrolls but updates after cumulative movemen
       await frame();
     }
     await frame();
-    expect(measure.mock.calls.length).toBeGreaterThan(0);
-    expect(measure.mock.calls.length).toBeLessThan(6);
+    expect(measure).not.toHaveBeenCalled();
     measure.mockClear();
     model.notifyContentLayout();
     await frame();
@@ -178,6 +177,21 @@ describe.each(HOSTS)("ViewportWindow ($name)", ({ host }) => {
 
     await expect.poll(() => byId("item-49")).not.toBeNull();
     await expect.poll(() => byId("item-0")).toBeNull();
+  });
+
+  it.runIf(host === webHost)("keeps recently visible rows through a short reversal", async () => {
+    render(<List />);
+    const first = byId("item-0")!;
+    act(() => {
+      scroller().scrollTop = 320;
+    });
+    await expect.poll(() => byId("item-17")).not.toBeNull();
+    expect(byId("item-0")).toBe(first);
+    act(() => {
+      scroller().scrollTop = 0;
+    });
+    await expect.poll(() => byId("item-17")).toBeNull();
+    expect(byId("item-0")).toBe(first);
   });
 
   it("keeps an item's real height after unmounting it", async () => {

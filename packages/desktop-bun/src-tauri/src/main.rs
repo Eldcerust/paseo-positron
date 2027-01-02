@@ -217,7 +217,13 @@ fn main() {
     {
         // WebKitGTK 2.54.6 can hang between LayerTreeHost::attachLayer and
         // CoordinatedSceneState::flushPendingState during threaded scrolling.
-        if !inherited_compositing {
+        // Keep the workaround by default. The alternate desktop action lets
+        // users try native compositing for one launch without a global override.
+        if inherited_compositing {
+            desktop_log::record("renderer compositing externally configured");
+        } else if std::env::args_os().any(|arg| arg == "--accelerated") {
+            desktop_log::record("renderer using WebKit compositing defaults");
+        } else {
             std::env::set_var("WEBKIT_DISABLE_COMPOSITING_MODE", "1");
             desktop_log::record("renderer accelerated compositing disabled");
         }

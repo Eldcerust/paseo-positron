@@ -108,9 +108,12 @@ export function createReadingAnchor(getTopClearance: () => number = () => 0) {
     pin(row: RowGeometry, edge: DisclosureTriggerEdge, scrollTop: number) {
       anchor = { id: row.id, edge, position: edgeOf(row, edge), pinnedScrollTop: scrollTop };
     },
-    scroll(scrollTop: number) {
+    scroll(scrollTop: number, viewportHeight = Infinity) {
       const next = readingRow(scrollTop);
-      anchor = next ? anchorTop(next) : null;
+      // A jump to the start must stay there while older rows mount. Elsewhere
+      // keep relative movement even when the nearest known row is offscreen.
+      const jumpedToStart = scrollTop <= 0 && next && next.top >= viewportHeight;
+      anchor = next && !jumpedToStart ? anchorTop(next) : null;
     },
     reconcile(
       scrollTop: number,

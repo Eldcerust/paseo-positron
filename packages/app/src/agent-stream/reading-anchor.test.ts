@@ -3,6 +3,20 @@ import { createReadingAnchor } from "./reading-anchor";
 import { resolveNativeReplacementIndex } from "./strategy-native";
 
 describe("reading anchor", () => {
+  it("does not pull a jump back to an offscreen row as older history mounts", () => {
+    const anchor = createReadingAnchor();
+    anchor.reconcile(2000, [{ id: "recent", top: 2000, height: 800 }]);
+    anchor.scroll(0, 600);
+    expect(anchor.getRowId()).toBeNull();
+    expect(
+      anchor.reconcile(0, [
+        { id: "old", top: 0, height: 800 },
+        { id: "recent", top: 2400, height: 800 },
+      ]),
+    ).toBe(0);
+    expect(anchor.getRowId()).toBe("old");
+  });
+
   it("pins the folded turn host when a prepend replaces the row being read", () => {
     const anchor = createReadingAnchor();
     anchor.reconcile(0, [{ id: "tool", top: 48, height: 200 }]);

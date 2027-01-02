@@ -38,10 +38,13 @@ test.skipIf(process.platform !== "linux")(
       expect(entry).toContain("StartupWMClass=sh.paseo.positron");
       expect(entry).toContain("%%");
       expect(entry).toContain('Exec="');
-      expect(entry).toContain('/paseo-positron"');
-      expect(readFileSync(path.join(data, "icons/hicolor/256x256/apps/sh.paseo.positron.png"))).toEqual(
-        readFileSync(path.join(icons, "sh.paseo.positron.png")),
-      );
+      const commandsInEntry = entry.split("\n").filter((line) => line.startsWith("Exec="));
+      expect(commandsInEntry).toHaveLength(2);
+      expect(commandsInEntry[0]).toMatch(/\/paseo-positron"$/);
+      expect(commandsInEntry[1]).toBe(`${commandsInEntry[0]} --accelerated`);
+      expect(
+        readFileSync(path.join(data, "icons/hicolor/256x256/apps/sh.paseo.positron.png")),
+      ).toEqual(readFileSync(path.join(icons, "sh.paseo.positron.png")));
       const config = JSON.parse(
         readFileSync("packages/desktop-bun/src-tauri/tauri.conf.json", "utf8"),
       );

@@ -106,12 +106,10 @@ function splitOrderedTail(params: {
   isMobileBreakpoint: boolean;
 }): Pick<AgentStreamRenderModel, "history" | "segments"> {
   const { orderedTail, platform, isMobileBreakpoint } = params;
-  const mountedRecentItems = getMountedRecentStreamItems();
-  const shouldSplitHistory =
-    platform === "web" &&
-    !isMobileBreakpoint &&
-    orderedTail.length > getWebPartialVirtualizationThreshold();
-  const cacheKey = `${platform}:${isMobileBreakpoint}:${mountedRecentItems}:${shouldSplitHistory}`;
+  const desktop = platform === "web" && !isMobileBreakpoint;
+  const recent = getMountedRecentStreamItems();
+  const threshold = getWebPartialVirtualizationThreshold();
+  const cacheKey = `${platform}:${isMobileBreakpoint}:${recent}:${threshold}`;
   let cachedByKey = splitHistoryCache.get(orderedTail);
   if (!cachedByKey) {
     cachedByKey = new Map();
@@ -122,7 +120,12 @@ function splitOrderedTail(params: {
     return cached;
   }
 
-  if (!shouldSplitHistory) {
+  // A single turn can contain dozens of plugin cards. Mounting all of them
+  // starts their effects and RPCs before WebKit can paint the latest message.
+  // Check only on a cache miss, never on each streamed delta.
+  const hasPluginCards =
+    desktop && orderedTail.length > 16 && orderedTail.some((item) => item.kind === "plugin");
+  if (!desktop || (!hasPluginCards && orderedTail.length <= threshold)) {
     const unsplit = {
       history: orderedTail,
       segments: {
@@ -137,8 +140,8 @@ function splitOrderedTail(params: {
 
   const mountedWindowStart = findMountedWindowStart({
     items: orderedTail,
-    minMountedCount: mountedRecentItems,
-    maxMountedCount: MAX_MOUNTED_WEB_WINDOW_ITEMS,
+    minMountedCount: hasPluginCards ? Math.min(recent, 6) : recent,
+    maxMountedCount: hasPluginCards ? 8 : MAX_MOUNTED_WEB_WINDOW_ITEMS,
   });
   const split = {
     history: orderedTail,

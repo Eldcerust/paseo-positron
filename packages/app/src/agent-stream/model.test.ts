@@ -126,6 +126,35 @@ describe("buildAgentStreamRenderModel", () => {
     expect(model.history).not.toContain(head[0]);
   });
 
+  it("bounds a single plugin-heavy desktop turn without losing rows or moving live output", () => {
+    const tail: StreamItem[] = Array.from({ length: 48 }, (_, index) => ({
+      kind: "plugin",
+      id: `card-${index}`,
+      pluginId: "cards",
+      pluginItemId: String(index),
+      itemKind: "card",
+      version: 1,
+      timestamp: createTimestamp(index),
+      turnId: "same-turn",
+      data: {},
+    }));
+    const head = [assistantMessage("live", 49)];
+    const build = (isMobileBreakpoint: boolean) =>
+      buildAgentStreamRenderModel({
+        isTurnActive: true,
+        activeTurnStartedAt: tail[0]!.timestamp,
+        tail,
+        head,
+        platform: "web",
+        isMobileBreakpoint,
+      });
+    const { historyMounted, historyVirtualized, liveHead } = build(false).segments;
+    expect(historyMounted).toHaveLength(8);
+    expect([...historyVirtualized, ...historyMounted]).toEqual(tail);
+    expect(liveHead).toEqual(head);
+    expect(build(true).segments.historyMounted).toEqual(tail);
+  });
+
   it("virtualizes a desktop web turn that runs past the mounted cap", () => {
     const length = MAX_MOUNTED_WEB_WINDOW_ITEMS + 80;
     const tail = Array.from({ length }, (_, index) => ({

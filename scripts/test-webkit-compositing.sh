@@ -29,23 +29,29 @@ export HOME="$PWD/home-$1" GDK_BACKEND=x11
 mkdir -p "$HOME"; unset WAYLAND_DISPLAY WEBKIT_DISABLE_DMABUF_RENDERER
 unset WEBKIT_DISABLE_COMPOSITING_MODE EXPECTED_WEBKIT
 if [ "$1" = override ]; then export WEBKIT_DISABLE_COMPOSITING_MODE=0 EXPECTED_WEBKIT=0; fi
-./paseo-positron >"$1.log" 2>&1 &
+args=()
+if [ "$1" = accelerated ]; then args+=(--accelerated); fi
+./paseo-positron "${args[@]}" >"$1.log" 2>&1 &
 pid=$!
 trap 'kill "$pid" 2>/dev/null || true' EXIT
-sleep 4
+# Wait for actual paints on slow or emulated builders.
+until grep -q 'GET /frame/60 ' "$1.log"; do kill -0 "$pid"; sleep 0.25; done
 web=$(pgrep -P "$pid" -x WebKitWebProces | head -1)
 ps -L -p "$web" -o comm= | sort | uniq -c >"$1.threads"
 for i in {1..12}; do xdotool mousemove 120 150 click 5 click 4; done
-sleep 4
+until grep -q 'GET /frame/240 ' "$1.log"; do kill -0 "$pid"; sleep 0.25; done
 grep -E 'renderer |GET /frame' "$1.log" | tail -4
-grep -q 'GET /frame/240 ' "$1.log"
 if grep -Eq 'renderer (unresponsive|terminated)' "$1.log"; then exit 1; fi
 if [ "$1" = default ]; then
     grep -q 'accelerated compositing disabled' "$1.log"
     if grep -Eq 'Core: Scrolling|eadedCompositor' "$1.threads"; then exit 1; fi
+elif [ "$1" = accelerated ]; then
+    grep -q 'using WebKit compositing defaults' "$1.log"
+else
+    grep -q 'compositing externally configured' "$1.log"
 fi
 RUN
-for mode in default override; do
-    timeout 30 dbus-run-session -- xvfb-run -a -n 270 bash run "$mode" 2>err || { tail -6 err; exit 1; }
+for mode in default accelerated override; do
+    timeout 75 dbus-run-session -- xvfb-run -a -n 270 bash run "$mode" 2>err || { tail -6 err; tail -10 "$mode.log"; exit 1; }
     echo "$mode passed"
 done

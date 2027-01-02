@@ -124,6 +124,7 @@ type OlderHistoryInput = Pick<
 >;
 
 interface MountTimelineOptions {
+  pendingHistory?: boolean;
   renderVirtualRow?: typeof renderRow;
   olderHistory?: OlderHistoryInput;
   isMobileBreakpoint?: boolean;
@@ -141,6 +142,7 @@ interface MountTimelineOptions {
 function mountTimeline(
   historyMounted: StreamItem[],
   {
+    pendingHistory = false,
     renderVirtualRow = renderRow,
     olderHistory,
     isMobileBreakpoint = true,
@@ -178,7 +180,8 @@ function mountTimeline(
     bottomOverlayInset,
     viewportRef,
     routeBottomAnchorRequest: null,
-    isAuthoritativeHistoryReady: true,
+    isInitialHistoryLoading: pendingHistory,
+    isAuthoritativeHistoryReady: !pendingHistory,
     onNearBottomChange: () => {},
     onReadingPositionChange,
     onNearHistoryStart: async () => true,
@@ -243,6 +246,7 @@ function mountTimeline(
       scrollContainer.dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: -1000 }));
       scrollContainer.scrollTop = top;
     },
+    opacity: () => getComputedStyle(scrollContainer).opacity,
     distanceFromEnd: () =>
       scrollContainer.scrollHeight - scrollContainer.clientHeight - scrollContainer.scrollTop,
     scrollTop: () => scrollContainer.scrollTop,
@@ -275,12 +279,14 @@ it.each([true, false])(
       },
     });
     await timeline.settle();
+    const initialRowCount = renders.size;
     const before = renders.get("message-198");
     expect(before).toBeGreaterThan(0);
     const offset = timeline.scrollTop();
     timeline.scrollUp(ROW_HEIGHT * 3);
     await timeline.settle();
     expect(timeline.scrollTop()).toBeLessThan(offset);
+    expect(renders.size).toBe(initialRowCount);
     timeline.scrollTo(offset);
     await timeline.settle();
     expect(renders.get("message-198")).toBe(before);
@@ -488,6 +494,64 @@ describe("web history start", () => {
 });
 
 describe("web virtualizer reconcile stability", () => {
+  it.each([true, false])(
+    "shows available messages during initial sync without scrolling (mobile %s)",
+    async (isMobileBreakpoint) => {
+      const timeline = mountTimeline([], { pendingHistory: true, isMobileBreakpoint });
+      await timeline.settle();
+      expect(timeline.opacity()).toBe("0");
+      timeline.render({ historyMounted: [row(1)] });
+      await timeline.settle();
+      expect(timeline.opacity()).toBe("1");
+      expect(timeline.rowBottom("message-1")).toBeGreaterThan(0);
+      timeline.render({ liveHead: [assistantRow(2, 160)] });
+      await timeline.settle();
+      expect(timeline.rowTop("assistant-2")).toBeLessThan(VIEWPORT_HEIGHT);
+      expect(timeline.distanceFromEnd()).toBeLessThanOrEqual(1);
+    },
+  );
+
+  it("prepares nearby plugin history after first paint without waiting for scroll", async () => {
+    const historyVirtualized = Array.from({ length: 36 }, (_, i) => pluginRow(i, 300));
+    const mounted = Array.from({ length: 12 }, (_, i) => pluginRow(36 + i, 600));
+    const renders = new Set<string>();
+    const timeline = mountTimeline(mounted, {
+      historyVirtualized,
+      viewportHeight: 600,
+      isMobileBreakpoint: false,
+      renderVirtualRow(item) {
+        renders.add(item.id);
+        return renderRow(item);
+      },
+    });
+    expect(renders.size).toBe(0);
+    await timeline.settle();
+    expect(timeline.distanceFromEnd()).toBeLessThanOrEqual(1);
+    expect(renders.has("plugin-35")).toBe(true);
+    expect(renders.has("plugin-0")).toBe(false);
+    expect(renders.size).toBeLessThanOrEqual(3);
+    timeline.wheelUpTo(0);
+    await timeline.settle();
+    expect(renders.has("plugin-0")).toBe(true);
+    expect(timeline.rowTop("plugin-0")).toBeLessThan(600);
+    expect(timeline.rowBottom("plugin-0")).toBeGreaterThan(0);
+  });
+
+  it("fills the viewport from older plugin rows after tall cards collapse", async () => {
+    const historyVirtualized = Array.from({ length: 36 }, (_, i) => pluginRow(i, 60));
+    const timeline = mountTimeline([pluginRow(36, 2000)], {
+      historyVirtualized,
+      viewportHeight: 500,
+      isMobileBreakpoint: false,
+    });
+    await timeline.settle();
+    expect(host.querySelectorAll("[data-index]").length).toBeLessThanOrEqual(3);
+    timeline.render({ historyMounted: [pluginRow(36, 60)] });
+    await timeline.settle();
+    expect(timeline.rowTop("plugin-35")).toBeLessThan(500);
+    expect(timeline.distanceFromEnd()).toBeLessThanOrEqual(1);
+  });
+
   it("settles without nested update loops when virtualized rows grow far past estimates above a mounted anchor", async () => {
     const mounted = Array.from({ length: 10 }, (_, index) => row(500 + index));
     const timeline = mountTimeline(mounted, { viewportHeight: 200 });

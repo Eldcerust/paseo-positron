@@ -7,10 +7,14 @@ case "$install_dir" in *'
 mkdir -p "$data_dir/applications" "$data_dir/icons/hicolor/256x256/apps"
 cp "$install_dir/share/icons/hicolor/256x256/apps/sh.paseo.positron.png" "$data_dir/icons/hicolor/256x256/apps/sh.paseo.positron.png"
 entry="$data_dir/applications/sh.paseo.positron.desktop"
-sed '/^Exec=/d' "$install_dir/share/applications/sh.paseo.positron.desktop" > "$entry"
 # Escape both the desktop-entry value and its quoted Exec argument.
 launch=$(printf '%s' "$install_dir/paseo-positron" | sed 's/\\/\\\\/g; s/"/\\"/g; s/`/\\`/g; s/\$/\\$/g; s/%/%%/g' | sed 's/\\/\\\\/g')
-printf 'Exec="%s"\n' "$launch" >> "$entry"
+while IFS= read -r line; do
+  case "$line" in
+    Exec=paseo-positron*) printf 'Exec="%s"%s\n' "$launch" "${line#Exec=paseo-positron}" ;;
+    *) printf '%s\n' "$line" ;;
+  esac
+done < "$install_dir/share/applications/sh.paseo.positron.desktop" > "$entry"
 if command -v update-desktop-database >/dev/null 2>&1; then update-desktop-database "$data_dir/applications"; fi
 if command -v gtk-update-icon-cache >/dev/null 2>&1; then gtk-update-icon-cache -f -t "$data_dir/icons/hicolor" >/dev/null 2>&1 || :; fi
 if command -v kbuildsycoca6 >/dev/null 2>&1; then kbuildsycoca6 >/dev/null 2>&1; fi
