@@ -59,3 +59,14 @@ Keep the relative runtime/paseo-bun link to paseo-positron-cli before signing. O
 When both plugins are enabled, check which transformer claims a row before investigating bundle loading. The host accepts the first defined result, including an empty list that hides the row. Better Paseo can therefore hide or replace rows before Refined Chat sees them.
 
 On hosts that use Refined Chat for messages and Better Paseo for Tasks, turn off **Better Paseo → General → Enable Better Paseo chat**. This setting applies to every client of that host. Keep both plugins enabled. After an upstream sync, check existing and new conversations, tool cards and the Tasks command. Verify each workspace host separately.
+
+### Desktop and performance checks after an upstream sync
+
+If local project memory is available, start with its upstream patch review before merging. Compare old and new paths across renames and record equivalent upstream changes in the sync task. A clean merge alone cannot confirm behavior.
+
+- **PORT-119**. Keep Tauri window permissions scoped to the main UI origin. Check native macOS traffic lights against the sidebar at two widths. Exercise theme changes, dragging, resizing, maximize and fullscreen on macOS, Linux and Windows. Recheck the overlay inset after Tao or AppKit updates.
+- **PORT-111 and PORT-113**. Preserve per-host timeline selector identity on unrelated changes. Refresh on transformer order, lifetime and locale changes. Keep matched plugin inputs immutable and preserve hidden and expanded rows. Compare [projection measurements](performance/timeline-projection/README.md).
+- **PORT-122**. Block the first of ten uploads and verify one reader starts. Check cancellation, text and file pastes, local paths, and upload limits before and after reading.
+- **PORT-123**. Keep payload memory bounded during sync and recovery. Check v1 manifest bytes, interrupted atomic writes, local edits, symlinks and mode-only conflicts.
+- **PORT-124**. Keep the [startup log read limit](performance/daemon-log-tail/README.md), UTF-8 boundaries and original launch error context.
+- **PORT-125**. Retain a source budget as well as an entry count. Test exact theme matches, oversized diagrams and replacement dimensions. Compare [memory measurements](performance/memory/README.md) for uploads, skills and Mermaid.
