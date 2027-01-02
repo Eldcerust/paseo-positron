@@ -15,6 +15,11 @@
   ],
   "type": "module",
   "exports": {
+    "./validation/ws-outbound": {
+      "types": "./dist/validation/ws-outbound.d.ts",
+      "bun": "./dist/validation/ws-outbound-bun.js",
+      "default": "./dist/validation/ws-outbound.js"
+    },
     "./*": {
       "types": "./dist/*.d.ts",
       "default": "./dist/*.js"

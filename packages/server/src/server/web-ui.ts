@@ -1,7 +1,7 @@
 import { createReadStream, readFileSync, statSync, type Stats } from "node:fs";
 import path from "node:path";
 import { brotliCompress, gzip } from "node:zlib";
-import type { Request, RequestHandler, Response } from "express";
+import type { Request, RequestHandler, Response } from "./http-router.js";
 import type { Logger } from "pino";
 
 const EXCLUDED_PATH_PREFIXES = ["/api/", "/mcp/", "/_internal/", "/public/"];
@@ -182,7 +182,7 @@ function resolveContentEncoding(
     return identity;
   }
 
-  // Express recognizes only lowercase q, but HTTP weight names are case-insensitive.
+  // Negotiator recognizes only lowercase q, but HTTP weight names are case-insensitive.
   if (header.includes("Q")) {
     req.headers["accept-encoding"] = header.replace(/;\s*Q=/g, ";q=");
   }

@@ -53,7 +53,7 @@ test("the published schema stays current with the daemon's configuration schema"
 test("editors retain trustedProxies help and mark deprecated serviceProxy fields", () => {
   const daemon = publishedSchema.properties.daemon.properties;
   expect(daemon.trustedProxies.description).toBe(
-    'Express trusted proxy setting for X-Forwarded-* headers. Defaults to ["loopback"]. Use true only when the final trusted proxy overwrites client-supplied forwarded headers.',
+    'Trusted proxy setting for X-Forwarded-* headers. Defaults to ["loopback"]. Use true only when the final trusted proxy overwrites client-supplied forwarded headers.',
   );
   expect(daemon.serviceProxy.description).toBe(
     "Deprecated and ignored. Removed in favor of tunnel providers such as Cloudflare Tunnel and Tailscale Funnel.",

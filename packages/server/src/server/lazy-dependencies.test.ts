@@ -34,6 +34,10 @@ describe("daemon heavy dependencies", () => {
     report = await probeLazyDependencies();
   }, 120_000);
 
+  test("client outbound validators stay unloaded until a remote connection needs them", () => {
+    expect(report.outboundValidatorsAtBoot).toEqual([]);
+  });
+
   test("are not loaded by booting the daemon, even with OpenAI speech configured", () => {
     expect(report.atBoot).toEqual([]);
   });

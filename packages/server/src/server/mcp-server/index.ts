@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import { isIP } from "node:net";
 import { networkInterfaces } from "node:os";
-import type express from "express";
+import type * as httpRouter from "../http-router.js";
 import type { Logger } from "pino";
 import type { McpServer } from "@modelcontextprotocol/server";
 import type {
@@ -250,7 +250,7 @@ function mergeConfig(
  */
 export class PaseoMcpServer {
   /** MCP and OAuth routes for the daemon port. Other paths fall through. */
-  readonly routes: express.RequestHandler;
+  readonly routes: httpRouter.RequestHandler;
 
   private readonly now: () => Date;
   private readonly credentials: CredentialStore;

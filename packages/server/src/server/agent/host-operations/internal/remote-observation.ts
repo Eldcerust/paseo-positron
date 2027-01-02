@@ -1,7 +1,7 @@
-import {
-  type DaemonClient,
-  DaemonConnectionError,
-  type FetchAgentTimelinePayload,
+import { DaemonConnectionError } from "@getpaseo/client/internal/daemon-connection-error";
+import type {
+  DaemonClient,
+  FetchAgentTimelinePayload,
 } from "@getpaseo/client/internal/daemon-client";
 import type { AgentSnapshotPayload } from "@getpaseo/protocol/messages";
 import {

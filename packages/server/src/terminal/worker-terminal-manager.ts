@@ -135,6 +135,8 @@ interface WorkerTerminalManagerOptions {
 
 /** The daemon's terminal manager: its terminals live in a worker that can outlive it. */
 export interface DaemonTerminalManager extends TerminalManager {
+  /** Only an attached, quiescent worker can be retired by its pool. */
+  canReleaseIdleWorker?(): boolean;
   listTerminalSessions(workspaceId?: string): TerminalSession[];
   /** Registers every terminal the connected worker already runs. Resolves with their count. */
   adoptTerminals(): Promise<number>;
@@ -994,6 +996,20 @@ export function createWorkerTerminalManager(
         : terminalsByWorkspace.list(workspaceId);
     },
 
+    canReleaseIdleWorker() {
+      // A timed out create can still succeed. Keep the controller until the
+      // worker has acknowledged it and any reconnection has restored its state.
+      return (
+        !detached &&
+        !reconnecting &&
+        !workerDisconnected &&
+        worker.connected &&
+        recordsById.size === 0 &&
+        pendingCreationsById.size === 0 &&
+        inFlight.size === 0
+      );
+    },
+
     terminalSessionCount(): number {
       return recordsById.size;
     },
@@ -1377,6 +1393,7 @@ export async function startWorkerTerminalManager(
         );
       });
     },
+    idleTimeoutMs: options.eagerLaunch === false ? 30_000 : undefined,
     eagerStart: initial.eagerStart,
     onEagerStartError: initial.onEagerStartError,
     onEagerStartPromise: options.onEagerLaunchPromise,

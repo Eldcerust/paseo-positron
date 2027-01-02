@@ -132,7 +132,7 @@ export async function createTestPaseoDaemon(
       getTailscaleNetwork: options.getTailscaleNetwork,
       authenticationOptions: options.authenticationOptions,
       builtinPlugins: options.builtinPlugins ?? new BuiltinPluginLoader(undefined, []),
-      lazyTerminalWorker: options.lazyTerminalWorker ?? true,
+      lazyTerminalWorker: options.lazyTerminalWorker,
       startOwnerListener: options.startOwnerListener,
       serverFeatureOverrides: {
         daemonStatusRpc: options.daemonStatusRpcCapability,

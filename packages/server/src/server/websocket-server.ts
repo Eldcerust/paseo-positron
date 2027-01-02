@@ -1696,6 +1696,15 @@ export class VoiceAssistantWebSocketServer {
     this.sendMessageToSockets(this.sessions.keys(), message);
   }
 
+  public hasActiveClientSockets(): boolean {
+    if (this.pendingConnections.size > 0) return true;
+    // Built-in services keep their in-process sessions open for the daemon lifetime.
+    for (const socket of this.sessions.keys()) {
+      if (this.pluginSockets.get(socket)?.kind !== "service") return true;
+    }
+    return false;
+  }
+
   public listSessions(): Session[] {
     return this.snapshotSessionConnections().map((connection) => connection.session);
   }
@@ -1727,10 +1736,7 @@ export class VoiceAssistantWebSocketServer {
     }
   }
 
-  public publishClipboardSync(
-    message: ClipboardSyncUpdateMessage,
-    excludeSource?: object,
-  ): void {
+  public publishClipboardSync(message: ClipboardSyncUpdateMessage, excludeSource?: object): void {
     for (const session of this.listSessions()) {
       session.publishExcludingSource(message, excludeSource);
     }

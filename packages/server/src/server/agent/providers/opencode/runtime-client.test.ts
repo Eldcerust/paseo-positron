@@ -97,7 +97,7 @@ test("re-probes a v1 runtime on a forced refresh after OpenCode is updated to v2
 
     // The fake binary cannot serve, so the refresh fails on the v2 startup path it switched to.
     await expect(client.fetchCatalog({ scope: "global", force: true })).rejects.toThrow(
-      "OpenCode v2 server exited during startup",
+      "OpenCode helper server exited (0)",
     );
 
     expect(await controlLabel()).toBe("Auto-accept");
@@ -147,7 +147,7 @@ test("keeps a v2 runtime on a forced refresh without probing the binary again", 
     expect(await binary.probeCount()).toBe(1);
 
     await expect(binary.client.fetchCatalog({ scope: "global", force: true })).rejects.toThrow(
-      "OpenCode v2 server exited during startup",
+      "OpenCode helper server exited (0)",
     );
 
     expect(await binary.probeCount()).toBe(1);
@@ -259,5 +259,33 @@ test("keeps native Paseo tools available when an external server is configured",
   } finally {
     await external.shutdown();
     await local.shutdown();
+  }
+});
+
+test("diagnostics alone leave the shared legacy server running", async () => {
+  const { OpenCodeRuntimeClient } = await import("./runtime-client.js");
+  const { createTestLogger } = await import("../../../../test-utils/test-logger.js");
+  const { OpenCodeServerManager } = await import("./server-manager.js");
+  const logger = createTestLogger();
+  let shutdowns = 0;
+  class TrackedServerManager extends OpenCodeServerManager {
+    override async shutdown() {
+      shutdowns++;
+      await super.shutdown();
+    }
+  }
+  const manager = new TrackedServerManager({ logger });
+  const client = new OpenCodeRuntimeClient(
+    logger,
+    { command: { mode: "replace", argv: ["paseo-nonexistent-opencode-test-binary"] } },
+    { serverManager: manager },
+  );
+  try {
+    expect(await client.isAvailable()).toBe(false);
+    await client.getDiagnostic();
+    await client.shutdown();
+    expect(shutdowns).toBe(0);
+  } finally {
+    await manager.shutdown();
   }
 });

@@ -44,7 +44,7 @@
           ]
         },
         "trustedProxies": {
-          "description": "Express trusted proxy setting for X-Forwarded-* headers. Defaults to [\"loopback\"]. Use true only when the final trusted proxy overwrites client-supplied forwarded headers.",
+          "description": "Trusted proxy setting for X-Forwarded-* headers. Defaults to [\"loopback\"]. Use true only when the final trusted proxy overwrites client-supplied forwarded headers.",
           "anyOf": [
             {
               "type": "boolean",

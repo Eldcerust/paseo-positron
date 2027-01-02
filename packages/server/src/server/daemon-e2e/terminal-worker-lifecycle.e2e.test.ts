@@ -650,10 +650,14 @@ describe("terminals when the daemon stops", { timeout: 240_000 }, () => {
   test("stop and stop --force never signal processes a stale or earlier-boot record names", async () => {
     const harness = await startSupervisor();
     const client = await connect(harness);
+    const workspaceId = await createWorkspace(client, harness);
+    const created = await client.createTerminal(harness.workDir, "record-source", undefined, {
+      workspaceId,
+    });
+    expect(created.error).toBeNull();
     await client.close();
     const reused = await spawnUnrelated(harness.workDir, "reused");
     const earlierBoot = await spawnUnrelated(harness.workDir, "earlier-boot");
-    // The daemon is ready before its worker is: no terminal has waited for it here.
     const base = await waitFor(
       () => currentWorkerRecord(harness.home),
       "the daemon did not start a terminal worker",

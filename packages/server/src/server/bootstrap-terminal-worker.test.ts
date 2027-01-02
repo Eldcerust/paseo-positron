@@ -125,6 +125,23 @@ async function createWorkspace(client: DaemonClient, directory: string): Promise
   return result.workspace.id;
 }
 
+test("defers a new worker until first use and shares concurrent terminal launches", async () => {
+  daemon = await createTestPaseoDaemon({ relayEnabled: false });
+  const client = await connect(daemon.port);
+  const workspaceId = await createWorkspace(client, daemon.workDir);
+  expect(launches.pids()).toEqual([]);
+  const creating = Promise.all(
+    ["one", "two"].map((name) =>
+      client.createTerminal(daemon!.workDir, name, undefined, { workspaceId }),
+    ),
+  );
+  await expectLaunchInFlight(launches);
+  launches.release();
+  const created = await creating;
+  expect(created.map((result) => result.terminal?.name)).toEqual(["one", "two"]);
+  expect(launches.pids()).toHaveLength(1);
+}, 20000);
+
 test("listens while the terminal worker is still starting, and an early terminal waits for it", async () => {
   daemon = await createTestPaseoDaemon({ lazyTerminalWorker: false });
   await expectLaunchInFlight(launches);

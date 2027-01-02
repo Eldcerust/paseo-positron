@@ -1,5 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import express from "express";
+import bodyParser from "body-parser";
+import { createHttpRouter } from "../../http-router.js";
+import type * as httpRouter from "../../http-router.js";
 import type { Logger } from "pino";
 import type { McpServer, createMcpHandler } from "@modelcontextprotocol/server";
 import type { DaemonPermission, McpServerAuthKind } from "@getpaseo/protocol/messages";
@@ -163,9 +165,9 @@ function challenge(input: { token: string | null; auth: McpServerAuth; origin: s
 }
 
 function parseJsonBody(
-  parser: express.RequestHandler,
-  req: express.Request,
-  res: express.Response,
+  parser: httpRouter.RequestHandler,
+  req: httpRouter.Request,
+  res: httpRouter.Response,
 ): Promise<{ ok: true } | { ok: false; status: number; error: unknown }> {
   return new Promise((resolve) => {
     parser(req, res, (error?: unknown) => {
@@ -192,11 +194,11 @@ function errorStatus(error: unknown): number {
 export function createMcpServerRoutes(
   deps: McpServerHttpDependencies,
   options: McpServerRoutesOptions,
-): express.Router {
-  const router = express.Router();
-  const parseJson = express.json({ limit: MCP_BODY_LIMIT });
+): httpRouter.RequestHandler {
+  const router = createHttpRouter();
+  const parseJson = bodyParser.json({ limit: MCP_BODY_LIMIT });
 
-  const serveMcp = async (req: express.Request, res: express.Response): Promise<void> => {
+  const serveMcp = async (req: httpRouter.Request, res: httpRouter.Response): Promise<void> => {
     if (!deps.isEnabled()) {
       sendJson(res, 404, { error: "not_found" });
       return;
@@ -276,7 +278,7 @@ export function createMcpServerRoutes(
 
   // Sign-in exists only while it is on. Every OAuth route answers for one of the owner's
   // addresses, or not at all.
-  const requireOAuth: express.RequestHandler = (req, res, next) => {
+  const requireOAuth: httpRouter.RequestHandler = (req, res, next) => {
     if (!deps.isEnabled() || !deps.auth().oauth) {
       sendJson(res, 404, { error: "not_found" });
       return;
@@ -299,8 +301,8 @@ export function createMcpServerRoutes(
     res.locals.oauth = oauth.server;
     next();
   };
-  const urls = (res: express.Response): OAuthUrls => res.locals.urls as OAuthUrls;
-  const oauthServer = (res: express.Response): OAuthServer => res.locals.oauth as OAuthServer;
+  const urls = (res: httpRouter.Response): OAuthUrls => res.locals.urls as OAuthUrls;
+  const oauthServer = (res: httpRouter.Response): OAuthServer => res.locals.oauth as OAuthServer;
 
   router.get(
     [PROTECTED_RESOURCE_PATH, `${PROTECTED_RESOURCE_PATH}/mcp`],
@@ -316,7 +318,7 @@ export function createMcpServerRoutes(
   router.post(
     "/oauth/register",
     requireOAuth,
-    express.json({ limit: FORM_BODY_LIMIT }),
+    bodyParser.json({ limit: FORM_BODY_LIMIT }),
     (req, res) => {
       const result = oauthServer(res).register(req.body);
       if (!result.ok) {
@@ -336,8 +338,8 @@ export function createMcpServerRoutes(
 
   // Checks the authorize query of `req`. Answers the browser itself when it is not valid.
   const authorizationFor = (
-    req: express.Request,
-    res: express.Response,
+    req: httpRouter.Request,
+    res: httpRouter.Response,
   ): AuthorizationRequest | null => {
     const query = new URL(req.originalUrl, "http://request.invalid").searchParams;
     const check = oauthServer(res).checkAuthorization(query, urls(res));
@@ -353,7 +355,7 @@ export function createMcpServerRoutes(
   };
 
   const renderCodePage = (
-    res: express.Response,
+    res: httpRouter.Response,
     request: AuthorizationRequest,
     input: { status: number; notice: string | null; error: string | null },
   ) => {
@@ -434,7 +436,7 @@ export function createMcpServerRoutes(
   router.post(
     CODE_PATH,
     requireOAuth,
-    express.urlencoded({ extended: false, limit: FORM_BODY_LIMIT }),
+    bodyParser.urlencoded({ extended: false, limit: FORM_BODY_LIMIT }),
     (req, res) => {
       const request = authorizationFor(req, res);
       if (!request) return;
@@ -457,7 +459,7 @@ export function createMcpServerRoutes(
   router.post(
     "/oauth/token",
     requireOAuth,
-    express.urlencoded({ extended: false, limit: FORM_BODY_LIMIT }),
+    bodyParser.urlencoded({ extended: false, limit: FORM_BODY_LIMIT }),
     (req, res) => {
       res.setHeader("Pragma", "no-cache");
       const result = oauthServer(res).exchange(formParams(req.body), urls(res));
@@ -488,25 +490,26 @@ export function createMcpServerRoutes(
     },
   );
 
-  const handleError: express.ErrorRequestHandler = (error, _req, res, _next) => {
+  const handleError: httpRouter.ErrorHandler = (error, _req, res, _next) => {
     const status = errorStatus(error);
     if (status >= 500) deps.logger.error({ err: error }, "MCP Server request failed");
     if (!res.headersSent) {
       sendJson(res, status, { error: status >= 500 ? "server_error" : "invalid_request" });
     }
   };
-  router.use(handleError);
+  router.onError(handleError);
 
-  return router;
+  return router.dispatch;
 }
 
 /**
  * Isolated HTTP app for an active tunnel. Serves only the MCP Server routes and returns JSON 404
  * for every other path: never Web UI, `/ws`, `/api/*`, or `/_internal/*`.
  */
-export function createMcpServerTunnelListener(routes: express.RequestHandler): express.Express {
-  const app = express();
-  app.disable("x-powered-by");
+export function createMcpServerTunnelListener(
+  routes: httpRouter.RequestHandler,
+): httpRouter.HttpRouter {
+  const app = createHttpRouter();
   app.use(routes);
   app.use((_req, res) => {
     sendJson(res, 404, { error: "not_found" });

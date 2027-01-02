@@ -1,4 +1,6 @@
-import express from "express";
+import bodyParser from "body-parser";
+import { createHttpRouter } from "./http-router.js";
+import type * as httpRouter from "./http-router.js";
 import { createServer as createHTTPServer, type Server as HttpServer } from "node:http";
 import { formatHostForHttpUrl, type ListenTarget } from "./listeners.js";
 
@@ -76,7 +78,7 @@ export function createAgentMcpBaseUrl(listenTarget: ListenTarget | null): string
 }
 
 interface LoopbackAgentEndpointOptions {
-  handleAgentMcpRequest: express.RequestHandler;
+  handleAgentMcpRequest: httpRouter.RequestHandler;
 }
 
 interface StartedLoopbackAgentEndpoint {
@@ -121,7 +123,7 @@ export function createLoopbackAgentEndpoint(
       return { target: reused, dedicated: false };
     }
 
-    const internalApp = express();
+    const internalApp = createHttpRouter();
     internalApp.use((req, res, next) => {
       if (!isLoopbackRemoteAddress(req.socket.remoteAddress)) {
         res.status(403).json({ error: "Forbidden" });
@@ -134,7 +136,7 @@ export function createLoopbackAgentEndpoint(
       }
       next();
     });
-    const parseJson = express.json();
+    const parseJson = bodyParser.json();
     internalApp.post("/_internal/mcp/agents", parseJson, options.handleAgentMcpRequest);
     internalApp.get("/_internal/mcp/agents", parseJson, options.handleAgentMcpRequest);
     internalApp.delete("/_internal/mcp/agents", parseJson, options.handleAgentMcpRequest);

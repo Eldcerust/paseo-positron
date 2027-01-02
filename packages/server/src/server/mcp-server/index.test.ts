@@ -3,7 +3,7 @@ import { createServer, request as httpRequest, type Server } from "node:http";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import express from "express";
+import { createHttpRouter } from "../http-router.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import { Client as McpClient, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import pino from "pino";
@@ -75,7 +75,7 @@ describe("PaseoMcpServer", () => {
   }
 
   async function mountOnTestDaemonServer(instance: PaseoMcpServer): Promise<void> {
-    const app = express();
+    const app = createHttpRouter();
     app.use(instance.routes);
     daemonHttp = createServer(app);
     await new Promise<void>((resolve) => daemonHttp.listen(0, "127.0.0.1", resolve));

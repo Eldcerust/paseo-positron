@@ -31,7 +31,9 @@ import {
 import { resolvePluginActorAccount } from "./plugins/access-audit.js";
 import { describeHookWorkspace } from "./plugins/lifecycle/index.js";
 import type { DaemonCaller } from "./authorization/index.js";
-import express from "express";
+import bodyParser from "body-parser";
+import { createHttpRouter } from "./http-router.js";
+import type * as httpRouter from "./http-router.js";
 import { createServer as createHTTPServer, type IncomingMessage, type ServerResponse } from "http";
 import { constants } from "fs";
 import { mkdir, open, rm, stat } from "fs/promises";
@@ -483,6 +485,7 @@ export interface PaseoDaemonDependencies {
     typeof import("./authentication/index.js").AuthenticationService
   >[0];
   builtinPlugins?: BuiltinPluginLoader;
+  /** Existing workers are always adopted. Set false to prewarm a new worker. */
   lazyTerminalWorker?: boolean;
   speechService?: SpeechService;
   /** Where workspace reconciliation reads checkouts. Defaults to the daemon's Git service. */
@@ -530,7 +533,7 @@ async function reconcileManagedProcessLedger(
   }
 }
 
-function mountWebUi(app: express.Application, config: PaseoDaemonConfig, logger: Logger): void {
+function mountWebUi(app: httpRouter.HttpRouter, config: PaseoDaemonConfig, logger: Logger): void {
   app.use(
     createWebUiMiddleware({
       enabled: config.webUi?.enabled ?? false,
@@ -569,7 +572,17 @@ function isMcpServerRoutePath(requestPath: string): boolean {
   return false;
 }
 
-function resolveExpressTrustProxySetting(config: PaseoDaemonConfig): true | string[] {
+// Give initial connections time to settle before asking Bun to reclaim
+// temporary allocations from bootstrap. Run only once per daemon.
+function scheduleStartupTrim(isIdle: () => boolean): NodeJS.Timeout | undefined {
+  const runtime = (globalThis as { Bun?: { shrink?: () => void } }).Bun;
+  if (!runtime?.shrink) return undefined;
+  return setTimeout(() => {
+    if (isIdle()) runtime.shrink?.();
+  }, 3000).unref();
+}
+
+function resolveTrustProxySetting(config: PaseoDaemonConfig): true | string[] {
   return config.trustedProxies ?? ["loopback"];
 }
 
@@ -897,15 +910,11 @@ async function assemblePaseoDaemon({
   let boundListenTarget: ListenTarget | null = null;
   let loopbackAgentEndpoint: LoopbackAgentEndpoint | null = null;
   let workspaceRegistry: SqliteWorkspaceRegistry | null = null;
-  let terminalWorkerReady: Promise<void> = Promise.resolve();
   const terminalManagerPromise = startWorkerTerminalManager({
     paseoHome: config.paseoHome,
     paseoVersion: daemonVersion,
     logger,
-    eagerLaunch: dependencies.lazyTerminalWorker ? false : "background",
-    onEagerLaunchPromise: (ready) => {
-      terminalWorkerReady = ready;
-    },
+    eagerLaunch: dependencies.lazyTerminalWorker === false ? "background" : false,
   }).then((manager) => {
     const hooked = withTerminalCreateHook(manager, pluginRuntime, workspaceSandbox);
     onTerminalManagerCreated(hooked);
@@ -987,10 +996,10 @@ async function assemblePaseoDaemon({
 
   const listenTarget = parseListenString(splitListen(config.listen)[0]);
 
-  const app = express();
-  app.set("trust proxy", resolveExpressTrustProxySetting(config));
+  const app = createHttpRouter();
+  app.trustProxy(resolveTrustProxySetting(config));
   daemonConfigStore.onFieldChange("trustedProxies", (value) => {
-    app.set("trust proxy", value ?? ["loopback"]);
+    app.trustProxy(value === true || Array.isArray(value) ? value : ["loopback"]);
   });
   await cleanupLegacyTerminalAgentHooks({ logger });
 
@@ -1055,15 +1064,15 @@ async function assemblePaseoDaemon({
   // MCP Server routes (/mcp with its /mcp/agents alias, OAuth discovery, /oauth/*): mounted after
   // the Host allowlist (DNS-rebinding check) and before global CORS, Web UI, and daemon bearer
   // auth, so browser requests carrying Origin to /mcp are refused with 403 and the MCP Server uses
-  // its own auth independent of daemon credentials. Prefix-gating skips the Express Router walk
-  // (and its setImmediate fallthrough) for unrelated HTTP routes.
-  let mcpServerRoutes: express.RequestHandler | null = null;
+  // its own auth independent of daemon credentials. Prefix-gating skips MCP dispatch
+  // for unrelated HTTP routes.
+  let mcpServerRoutes: httpRouter.RequestHandler | null = null;
   app.use((req, res, next) => {
     if (!mcpServerRoutes || !isMcpServerRoutePath(req.path)) {
       next();
       return;
     }
-    mcpServerRoutes(req, res, next);
+    return mcpServerRoutes(req, res, next);
   });
 
   // CORS - allow same-origin + configured origins
@@ -1110,7 +1119,6 @@ async function assemblePaseoDaemon({
     res.setHeader("Content-Length", String(json.length));
     res.end(req.method === "HEAD" ? undefined : json);
   });
-
 
   // Serve the bundled browser web UI when enabled. Mounted after host/CORS
   // handling, but before daemon bearer auth, so static app files load without
@@ -1221,7 +1229,7 @@ async function assemblePaseoDaemon({
     }),
   );
 
-  app.use(express.json());
+  app.use(bodyParser.json());
 
   app.get("/api/status", (req, res) => {
     const machineKind = getCachedHostMachineKind();
@@ -1242,7 +1250,10 @@ async function assemblePaseoDaemon({
     res.end(req.method === "HEAD" ? undefined : json);
   });
 
-  const handleFileDownload = async (req: express.Request, res: express.Response): Promise<void> => {
+  const handleFileDownload = async (
+    req: httpRouter.Request,
+    res: httpRouter.Response,
+  ): Promise<void> => {
     const token =
       typeof req.query.token === "string" && req.query.token.trim().length > 0
         ? req.query.token.trim()
@@ -2405,8 +2416,8 @@ async function assemblePaseoDaemon({
     };
 
     const runAgentMcpRequest = async (
-      req: express.Request,
-      res: express.Response,
+      req: httpRouter.Request,
+      res: httpRouter.Response,
     ): Promise<void> => {
       // Authenticate before inspecting endpoint enablement or voice state so
       // unauthenticated requests cannot probe daemon state or drop credentials
@@ -2479,7 +2490,7 @@ async function assemblePaseoDaemon({
           voiceOnly,
         });
         try {
-          // express.json() already consumed the stream, so hand the parsed body over.
+          // bodyParser.json() already consumed the stream, so hand the parsed body over.
           await toNodeHandler(handler)(
             req as unknown as IncomingMessage,
             res as unknown as ServerResponse,
@@ -2503,7 +2514,7 @@ async function assemblePaseoDaemon({
       }
     };
 
-    const handleAgentMcpRequest: express.RequestHandler = (req, res) => {
+    const handleAgentMcpRequest: httpRouter.RequestHandler = (req, res) => {
       void runAgentMcpRequest(req, res);
     };
 
@@ -2520,6 +2531,7 @@ async function assemblePaseoDaemon({
   logger.info({ elapsed: elapsed() }, "Bootstrap complete, ready to start listening");
 
   let stopping = false;
+  let startupTrim: NodeJS.Timeout | undefined;
 
   const start = async () => {
     let mainStarted = false;
@@ -2721,13 +2733,9 @@ async function assemblePaseoDaemon({
             );
             await wsServer.initializeReceiptStores();
             pluginRuntime.bindPaseoSessionHost(wsServer);
-            const [pluginStartResult] = await Promise.allSettled([
-              pluginRuntime.start(),
-              terminalWorkerReady,
-            ]);
-            if (pluginStartResult.status === "rejected") {
-              throw pluginStartResult.reason;
-            }
+            // Terminal creation joins any in-flight launch. HTTP and WebSocket
+            // readiness only need the existing workers adopted during bootstrap.
+            await pluginRuntime.start();
             const pendingPluginStarts = pluginRuntime.pendingStarts;
             // Scheduled runs recover after takeover so kept agents are preserved, then start.
             const startSchedules = async () => {
@@ -2810,6 +2818,7 @@ async function assemblePaseoDaemon({
       // model loading doesn't block the server from accepting connections.
       speechService.start();
       scriptHealthMonitor.start();
+      startupTrim = scheduleStartupTrim(() => !wsServer?.hasActiveClientSockets());
     } catch (error) {
       stopping = true;
       // First, as in stop(): the resumes not yet started stay owed to the next start.
@@ -2858,6 +2867,7 @@ async function assemblePaseoDaemon({
 
   const stop = async (options?: { keepTerminals?: boolean; keepAgents?: boolean }) => {
     stopping = true;
+    clearTimeout(startupTrim);
     try {
       // First, so nothing below starts another resume or releases messages waiting for one.
       restartRecovery.close();

@@ -3,7 +3,8 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { once } from "node:events";
-import express from "express";
+import { createHttpRouter } from "./http-router.js";
+import type * as httpRouter from "./http-router.js";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import pino from "pino";
 
@@ -29,7 +30,7 @@ async function readResponseBody(res: http.IncomingMessage): Promise<string> {
 }
 
 async function request(
-  app: express.Application,
+  app: httpRouter.HttpRouter,
   method: string,
   requestPath: string,
   headers: Record<string, string> = {},
@@ -72,8 +73,8 @@ async function request(
   }
 }
 
-function createApp(options: { enabled: boolean; distDir: string | null }): express.Application {
-  const app = express();
+function createApp(options: { enabled: boolean; distDir: string | null }): httpRouter.HttpRouter {
+  const app = createHttpRouter();
   app.use(
     createWebUiMiddleware({
       enabled: options.enabled,

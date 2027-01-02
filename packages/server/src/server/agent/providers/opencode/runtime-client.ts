@@ -19,7 +19,13 @@ import {
   type ProviderRuntimeSettings,
 } from "../../provider-launch-config.js";
 import { execCommand } from "../../../../utils/spawn.js";
-import { OpenCodeAgentClient } from "../opencode-agent.js";
+import type { OpenCodeAgentClient } from "../opencode-agent.js";
+import {
+  OPENCODE_CAPABILITIES,
+  isOpenCodeAvailable,
+  isOpenCodeCreateConfigUnattended,
+  resolveOpenCodeCreateConfig,
+} from "./client-config.js";
 import type { OpenCodeV2AgentClient } from "./v2/agent.js";
 import { resolveExternalOpenCodeServer } from "./v2/external-server.js";
 import { selectOpenCodeService } from "./v2/service-selection.js";
@@ -65,18 +71,20 @@ export class OpenCodeRuntimeClient implements AgentClient {
   readonly resolveCreateConfig;
   readonly isCreateConfigUnattended;
   private selected: Promise<OpenCodeAgentClient | OpenCodeV2AgentClient> | null = null;
+  private legacy?: OpenCodeAgentClient;
   private legacySelected = false;
-  private readonly legacy: OpenCodeAgentClient;
   readonly installation: AgentClientInstallation;
   constructor(
     private readonly logger: Logger,
     private readonly settings?: ProviderRuntimeSettings,
     private readonly options: OpenCodeRuntimeClientOptions = {},
   ) {
-    this.legacy = new OpenCodeAgentClient(logger, settings, options);
-    this.capabilities = this.legacy.capabilities;
-    this.resolveCreateConfig = this.legacy.resolveCreateConfig;
-    this.isCreateConfigUnattended = this.legacy.isCreateConfigUnattended;
+    this.capabilities = {
+      ...OPENCODE_CAPABILITIES,
+      ...(options.bridge ? { supportsNativePaseoTools: true } : {}),
+    };
+    this.resolveCreateConfig = resolveOpenCodeCreateConfig;
+    this.isCreateConfigUnattended = isOpenCodeCreateConfigUnattended;
     // OpenCode's update source depends on its channel and install method, which only the binary
     // knows, so it has no update check here.
     this.installation = createCliInstallation({
@@ -91,6 +99,10 @@ export class OpenCodeRuntimeClient implements AgentClient {
           .replace(/^opencode\s+/i, "") || undefined,
       update: { args: ["upgrade"], successMessage: OPENCODE_UPDATED },
     });
+  }
+  private async legacyClient(): Promise<OpenCodeAgentClient> {
+    const { OpenCodeAgentClient } = await import("../opencode-agent.js");
+    return (this.legacy ??= new OpenCodeAgentClient(this.logger, this.settings, this.options));
   }
   private selectService() {
     return selectOpenCodeService({
@@ -124,14 +136,13 @@ export class OpenCodeRuntimeClient implements AgentClient {
         output = result.stdout;
       } catch {
         // Version discovery is additive: legacy wrappers need not support --version.
-        this.selected = null;
-        this.legacySelected = true;
-        return this.legacy;
+        output = "";
       }
-      if (!VERSION_PATTERN.test(output.trim())) this.selected = null;
       if (openCodeMajorVersion(output) === 1) {
+        const legacy = await this.legacyClient();
         this.legacySelected = true;
-        return this.legacy;
+        if (!VERSION_PATTERN.test(output.trim())) this.selected = null;
+        return legacy;
       }
       const { OpenCodeV2AgentClient } = await import("./v2/agent.js");
       return new OpenCodeV2AgentClient({
@@ -151,13 +162,13 @@ export class OpenCodeRuntimeClient implements AgentClient {
   async isAvailable() {
     const selection = await this.selectService();
     if (selection.kind !== "owned") return true;
-    return this.legacy.isAvailable();
+    return isOpenCodeAvailable(this.settings);
   }
   async getDiagnostic() {
     const selection = await this.selectService();
     if (selection.kind !== "owned")
       return { diagnostic: `OpenCode server: ${selection.server.url}` };
-    return this.legacy.getDiagnostic();
+    return (await this.legacyClient()).getDiagnostic();
   }
   async createSession(
     config: AgentSessionConfig,
@@ -201,15 +212,16 @@ export class OpenCodeRuntimeClient implements AgentClient {
   }
   async archiveNativeSession(handle: AgentPersistenceHandle) {
     const client = await this.client();
-    if (client instanceof OpenCodeAgentClient) await client.archiveNativeSession(handle);
+    if (client === this.legacy) await client.archiveNativeSession(handle);
   }
   async unarchiveNativeSession(handle: AgentPersistenceHandle) {
     const client = await this.client();
-    if (client instanceof OpenCodeAgentClient) await client.unarchiveNativeSession(handle);
+    if (client === this.legacy) await client.unarchiveNativeSession(handle);
   }
   async shutdown() {
     const selected = await this.selected?.catch(() => null);
-    if (this.legacySelected) await this.legacy.shutdown();
+    // Diagnostics alone do not take ownership of the shared legacy server.
+    if (this.legacySelected) await this.legacy?.shutdown();
     if (selected && selected !== this.legacy) await selected.shutdown();
   }
 }

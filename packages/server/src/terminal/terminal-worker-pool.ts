@@ -67,7 +67,9 @@ export interface TerminalWorkerPoolOptions {
   startCurrent?: () => Promise<TerminalWorkerPoolMember>;
   /** Closes every terminal of every worker in the home and verifies they ended. */
   closeAll: () => Promise<void>;
-  /** A draining worker's last terminal exited and the pool let it go. */
+  /** Keep a lazy worker warm briefly between terminal creations. */
+  idleTimeoutMs?: number;
+  /** The pool released a worker after its last terminal exited. */
   onDrained?: (member: TerminalWorkerPoolMember) => void;
   onLaunchFailed?: (error: unknown) => void;
   /** Start a current worker immediately in the background when none was adopted. */
@@ -122,9 +124,44 @@ export function createTerminalWorkerPool(options: TerminalWorkerPoolOptions): Te
     return owner;
   }
 
+  let idleTimer: NodeJS.Timeout | undefined;
+  let creating = 0;
+
+  function scheduleIdleRelease(): void {
+    clearTimeout(idleTimer);
+    const member = current;
+    if (
+      !options.idleTimeoutMs ||
+      !options.startCurrent ||
+      !member?.manager.canReleaseIdleWorker ||
+      closePromise ||
+      detached ||
+      creating ||
+      member.manager.terminalSessionCount?.() !== 0
+    )
+      return;
+
+    idleTimer = setTimeout(() => {
+      if (current !== member || detached || closePromise || creating) return;
+      // Keep the current worker while a draining worker occupies the other
+      // slot. A concurrent reopen must always have room to start a worker.
+      if (draining.size || !member.manager.canReleaseIdleWorker?.()) {
+        scheduleIdleRelease();
+        return;
+      }
+      current = null;
+      member.stopRecovery();
+      releaseMember(member);
+    }, options.idleTimeoutMs).unref();
+  }
+
   function releaseIfDrained(member: TerminalWorkerPoolMember): void {
     if (!draining.has(member) || member.manager.listDirectories().length > 0) return;
     draining.delete(member);
+    releaseMember(member);
+  }
+
+  function releaseMember(member: TerminalWorkerPoolMember): void {
     // With no controller and no terminals the worker exits on its own. The request that closed
     // the last terminal is still waiting for its answer.
     void member.manager
@@ -139,7 +176,8 @@ export function createTerminalWorkerPool(options: TerminalWorkerPoolOptions): Te
     });
     member.manager.subscribeTerminalsChanged((event) => {
       for (const listener of Array.from(terminalsChangedListeners)) listener(event);
-      releaseIfDrained(member);
+      if (member === current) scheduleIdleRelease();
+      else releaseIfDrained(member);
     });
     member.manager.subscribeTerminalActivity((event) => {
       for (const listener of Array.from(terminalActivityListeners)) listener(event);
@@ -151,6 +189,7 @@ export function createTerminalWorkerPool(options: TerminalWorkerPoolOptions): Te
 
   for (const member of members()) forwardEvents(member);
   for (const member of Array.from(draining)) releaseIfDrained(member);
+  scheduleIdleRelease();
 
   async function currentManager(): Promise<DaemonTerminalManager> {
     if (closePromise || detached)
@@ -203,6 +242,7 @@ export function createTerminalWorkerPool(options: TerminalWorkerPoolOptions): Te
   }
 
   function closeTerminals(): Promise<void> {
+    clearTimeout(idleTimer);
     closePromise ??= (async () => {
       for (const member of members()) member.stopRecovery();
       await settleStart();
@@ -234,8 +274,15 @@ export function createTerminalWorkerPool(options: TerminalWorkerPoolOptions): Te
       if (createOptions.id !== undefined && ownerOf(createOptions.id)) {
         throw new TerminalIdInUseError();
       }
-      const manager = await currentManager();
-      return manager.createTerminal(createOptions);
+      clearTimeout(idleTimer);
+      creating++;
+      try {
+        const manager = await currentManager();
+        return await manager.createTerminal(createOptions);
+      } finally {
+        creating--;
+        scheduleIdleRelease();
+      }
     },
 
     async launchWorker() {
@@ -323,6 +370,7 @@ export function createTerminalWorkerPool(options: TerminalWorkerPoolOptions): Te
 
     async detach(detachOptions) {
       detached = true;
+      clearTimeout(idleTimer);
       for (const member of members()) member.stopRecovery();
       await settleStart();
       await Promise.all(members().map((member) => member.manager.detach(detachOptions)));

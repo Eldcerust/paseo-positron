@@ -92,6 +92,7 @@ const sessionMessageValidators = [
 
 await mkdir(dirname(output), { recursive: true });
 const moduleExports = [];
+const moduleByExport = new Map();
 for (let offset = 0; offset < schemas.length; offset += VALIDATORS_PER_MODULE) {
   const batch = schemas.slice(offset, offset + VALIDATORS_PER_MODULE);
   const module = `ws-outbound.aot-${offset / VALIDATORS_PER_MODULE}`;
@@ -99,10 +100,44 @@ for (let offset = 0; offset < schemas.length; offset += VALIDATORS_PER_MODULE) {
     resolve(dirname(output), `${module}.ts`),
     await compileValidationAot(batch, runtimeImportPath),
   );
+  for (const schema of batch) moduleByExport.set(schema.exportName, offset / VALIDATORS_PER_MODULE);
   const names = batch.map((schema) => schema.exportName).join(", ");
   moduleExports.push(`import { ${names} } from "./${module}.js";`, `export { ${names} };`);
 }
 await writeFile(output, `${moduleExports.join("\n")}\n${sessionMessageValidators}`);
+
+// Bun supports synchronous require of ESM. Load only batches used by built-in clients.
+// Keep literal paths for bundlers and resolve by export name because discovery sorts lexically.
+function lazyExport(name) {
+  const index = moduleByExport.get(name);
+  if (index === undefined) throw new Error(`Missing generated validator ${name}`);
+  return `(batch${index} ??= require("./ws-outbound.aot-${index}.js")).${name}`;
+}
+const bunOutput = resolve(dirname(output), "ws-outbound.aot-bun.ts");
+if (VALIDATORS_PER_MODULE >= schemas.length) {
+  // Native AOT already compiles one batch. Preserve its static module graph.
+  await writeFile(bunOutput, 'export * from "./ws-outbound.aot.js";\n');
+} else {
+  await writeFile(
+    bunOutput,
+    [
+      // nft follows createRequire in ESM when tracing the packaged daemon.
+      'import { createRequire } from "node:module";',
+      "const require = createRequire(import.meta.url);",
+      ...Array.from(new Set(moduleByExport.values())).map(
+        (index) => `let batch${index}: typeof import("./ws-outbound.aot-${index}.js") | undefined;`,
+      ),
+      `export const WSOutboundEnvelope = ${lazyExport("WSOutboundEnvelope")};`,
+      "export const SessionOutboundMessageValidators = {",
+      ...sessionTags.map(
+        (tag, index) =>
+          `  get ${JSON.stringify(tag)}() { return ${lazyExport(sessionExport(index))}; },`,
+      ),
+      "};",
+      "",
+    ].join("\n"),
+  );
+}
 
 const generatedDefaults = generateMessageDefaultsModule({
   sessionOutboundMessageOptions,

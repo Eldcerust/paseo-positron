@@ -4,6 +4,7 @@ export const DEFERRED_DEPENDENCIES = [
   "@modelcontextprotocol/node",
   "@modelcontextprotocol/sdk/dist/esm/client",
   "@modelcontextprotocol/server",
+  "@opencode-ai/sdk",
   "ajv",
   "markdown-it",
   "openai",
@@ -21,5 +22,6 @@ export interface FirstUse {
 
 export interface LazyDependencyReport {
   atBoot: DeferredDependency[];
+  outboundValidatorsAtBoot: string[];
   firstUses: Record<string, FirstUse>;
 }
