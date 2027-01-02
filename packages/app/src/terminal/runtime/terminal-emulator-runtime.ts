@@ -41,7 +41,7 @@ import type {
 import { isFindShortcut, type FindShortcutPlatform } from "@/pane-find/find-shortcut";
 import { isMacUserAgent } from "@/utils/mac-user-agent";
 import { resolveTerminalFontFamily, resolveTerminalFontSize } from "./terminal-font";
-import { imageExtension, readTerminalFile, type TerminalFile } from "../file-paste";
+import { imageExtension, readTerminalFile, type TerminalFileReader } from "../file-paste";
 
 const FIND_HIGHLIGHT_LIMIT = 20_000;
 
@@ -71,7 +71,7 @@ export interface TerminalEmulatorRuntimeCallbacks {
   ) => Promise<void> | void;
   onInputModeChange?: (state: TerminalInputModeState) => Promise<void> | void;
   /** A paste gesture that can carry a file; resolves to null when it carried none. */
-  onFilePaste?: (file: Promise<TerminalFile | null>) => void;
+  onFilePaste?: (read: TerminalFileReader) => void;
 }
 
 export interface TerminalResizeRequest {
@@ -239,16 +239,15 @@ const browserClipboard: TerminalClipboard = {
   },
 };
 
-async function readClipboardImage(clipboard: TerminalClipboard): Promise<TerminalFile | null> {
+async function captureClipboardImage(
+  clipboard: TerminalClipboard,
+): Promise<TerminalFileReader | null> {
   for (const item of await clipboard.read()) {
     const mimeType = item.types.find((type) => type.startsWith("image/"));
     if (mimeType) {
       const blob = await item.getType(mimeType);
-      return {
-        fileName: `clipboard.${imageExtension(mimeType)}`,
-        mimeType,
-        bytes: new Uint8Array(await blob.arrayBuffer()),
-      };
+      const file = new File([blob], `clipboard.${imageExtension(mimeType)}`, { type: mimeType });
+      return (limit) => readTerminalFile(file, limit);
     }
   }
   return null;
@@ -890,7 +889,7 @@ export class TerminalEmulatorRuntime {
       }
       event.preventDefault();
       event.stopPropagation();
-      onFilePaste(readTerminalFile(file));
+      onFilePaste((limit) => readTerminalFile(file, limit));
     };
     input.host.addEventListener("paste", filePasteHandler, true);
 
@@ -1097,9 +1096,9 @@ export class TerminalEmulatorRuntime {
         terminal.paste(value);
         return null;
       }
-      return onFilePaste ? readClipboardImage(this.clipboard).catch(() => null) : null;
+      return onFilePaste ? captureClipboardImage(this.clipboard).catch(() => null) : null;
     });
-    onFilePaste?.(file);
+    onFilePaste?.(async (limit) => (await file)?.(limit) ?? null);
   }
 
   replay(event: TerminalReplayEvent): Promise<TerminalReplayCommitResult> | void {

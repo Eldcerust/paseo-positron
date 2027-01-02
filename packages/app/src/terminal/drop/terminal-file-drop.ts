@@ -1,7 +1,7 @@
 import { selectedFileFromDesktopPath } from "@/attachments/selected-file";
 import type { DroppedItem } from "@/components/file-drop/types";
 import type { DesktopHostBridge } from "@/desktop/host";
-import { readTerminalFile, type TerminalFile } from "../file-paste";
+import { readTerminalFile, type TerminalFile, type TerminalFileReader } from "../file-paste";
 
 function getLegacyFilePath(file: File): string | null {
   const path = Reflect.get(file, "path");
@@ -29,9 +29,6 @@ async function readDesktopFile(path: string, maxBytes: number | null): Promise<T
   return { fileName, mimeType, bytes: await readBytes(maxBytes) };
 }
 
-/** Reads a file for upload, refusing one over `maxBytes` before loading it where it can. */
-export type TerminalFileReader = (maxBytes: number | null) => Promise<TerminalFile | null>;
-
 /** How a dropped item reaches the terminal. */
 export type TerminalDropDelivery =
   | { kind: "path"; path: string }
@@ -54,5 +51,5 @@ export function routeTerminalDrop(
   const clientPath = input.hostIsLocal ? getClientFilePath(item.file, input.bridge) : null;
   return clientPath
     ? { kind: "path", path: clientPath }
-    : { kind: "upload", read: () => readTerminalFile(item.file) };
+    : { kind: "upload", read: (maxBytes) => readTerminalFile(item.file, maxBytes) };
 }

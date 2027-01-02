@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { FileUploadTooLargeError, RELAY_UPLOAD_MAX_BYTES } from "@/attachments/upload-limit";
-import { TerminalFilePasteQueue, type TerminalFile, type TerminalFilePasteTarget } from "./index";
+import {
+  TerminalFilePasteQueue,
+  readTerminalFile,
+  type TerminalFile,
+  type TerminalFilePasteTarget,
+} from "./index";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -62,13 +67,46 @@ function createQueue() {
 }
 
 describe("terminal file paste queue", () => {
+  it("reads one of ten files while blocked and skips the rest on cancel", async () => {
+    const { queue, host } = createQueue();
+    const hold = host.holdUpload("0");
+    let reads = 0;
+    for (let i = 0; i < 10; i++)
+      queue.add(async () => {
+        reads++;
+        return file(String(i));
+      }, host);
+    await settle();
+    expect(reads).toBe(1);
+    queue.cancel();
+    hold.resolve("/host/0");
+    await settle();
+    expect(reads).toBe(1);
+    expect(host.pasted).toEqual([]);
+  });
+  it("checks the browser size before reading and permits unlimited hosts", async () => {
+    let reads = 0;
+    const input = {
+      name: "photo",
+      size: 4,
+      type: "image/png",
+      arrayBuffer: async () => {
+        reads++;
+        return new ArrayBuffer(4);
+      },
+    } as File;
+    await expect(readTerminalFile(input, 3)).rejects.toBeInstanceOf(FileUploadTooLargeError);
+    expect(reads).toBe(0);
+    await readTerminalFile(input, null);
+    expect(reads).toBe(1);
+  });
   it("pastes each uploaded host path in gesture order", async () => {
     const { queue, host, events } = createQueue();
     const firstRead = deferred<TerminalFile | null>();
     const firstUpload = host.holdUpload("a.png");
 
-    queue.add(firstRead.promise, host);
-    queue.add(Promise.resolve(file("b.png")), host);
+    queue.add(() => firstRead.promise, host);
+    queue.add(() => Promise.resolve(file("b.png")), host);
     await settle();
     expect(host.uploads).toEqual([]);
 
@@ -87,7 +125,7 @@ describe("terminal file paste queue", () => {
     const { queue, host } = createQueue();
     host.holdUpload("shot.png").resolve("C:\\Users\\Jo Doe\\.paseo\\uploads\\upload_1\\shot.png");
 
-    queue.add(Promise.resolve(file("shot.png")), host);
+    queue.add(() => Promise.resolve(file("shot.png")), host);
     await settle();
 
     expect(host.pasted).toEqual(['"C:\\Users\\Jo Doe\\.paseo\\uploads\\upload_1\\shot.png" ']);
@@ -96,7 +134,7 @@ describe("terminal file paste queue", () => {
   it("uploads under a file name that needs no shell quoting", async () => {
     const { queue, host } = createQueue();
 
-    queue.add(Promise.resolve(file("Screen Shot #1 (it's $HOME).png")), host);
+    queue.add(() => Promise.resolve(file("Screen Shot #1 (it's $HOME).png")), host);
     await settle();
 
     expect(host.uploads.map((upload) => upload.fileName)).toEqual([
@@ -107,7 +145,7 @@ describe("terminal file paste queue", () => {
   it("does nothing for a gesture that carried no file", async () => {
     const { queue, host, events } = createQueue();
 
-    queue.add(Promise.resolve(null), host);
+    queue.add(() => Promise.resolve(null), host);
     await settle();
 
     expect(host.uploads).toEqual([]);
@@ -120,8 +158,8 @@ describe("terminal file paste queue", () => {
     const diskFull = new Error("disk full");
     host.holdUpload("a.png").reject(diskFull);
 
-    queue.add(Promise.resolve(file("a.png")), host);
-    queue.add(Promise.resolve(file("b.png")), host);
+    queue.add(() => Promise.resolve(file("a.png")), host);
+    queue.add(() => Promise.resolve(file("b.png")), host);
     await settle();
 
     expect(events.failures).toEqual([diskFull]);
@@ -138,8 +176,8 @@ describe("terminal file paste queue", () => {
     };
 
     const unreadable = new Error("unreadable");
-    queue.add(Promise.reject(unreadable), host);
-    queue.add(Promise.resolve(oversized), host);
+    queue.add(() => Promise.reject(unreadable), host);
+    queue.add(() => Promise.resolve(oversized), host);
     await settle();
 
     expect(events.failures).toHaveLength(2);
@@ -153,7 +191,7 @@ describe("terminal file paste queue", () => {
     const { queue, host, events, firstOutcome } = createQueue();
     const large = { ...file("big.png"), bytes: new Uint8Array(RELAY_UPLOAD_MAX_BYTES + 1) };
 
-    queue.add(Promise.resolve(large), host);
+    queue.add(() => Promise.resolve(large), host);
     await firstOutcome;
 
     expect(events.failures).toEqual([]);
@@ -164,8 +202,8 @@ describe("terminal file paste queue", () => {
     const { queue, host, events } = createQueue();
     const upload = host.holdUpload("a.png");
 
-    queue.add(Promise.resolve(file("a.png")), host);
-    queue.add(Promise.resolve(file("b.png")), host);
+    queue.add(() => Promise.resolve(file("a.png")), host);
+    queue.add(() => Promise.resolve(file("b.png")), host);
     await settle();
     expect(queue.cancel()).toBe(true);
     expect(events.uploading).toEqual([true, false]);
@@ -182,10 +220,10 @@ describe("terminal file paste queue", () => {
     const { queue, host, events } = createQueue();
     host.holdUpload("stuck.png");
 
-    queue.add(Promise.resolve(file("stuck.png")), host);
+    queue.add(() => Promise.resolve(file("stuck.png")), host);
     await settle();
     queue.cancel();
-    queue.add(Promise.resolve(file("next.png")), host);
+    queue.add(() => Promise.resolve(file("next.png")), host);
     await settle();
 
     expect(host.pasted).toEqual(["'/host/uploads/next.png' "]);

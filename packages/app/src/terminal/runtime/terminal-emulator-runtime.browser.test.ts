@@ -189,7 +189,7 @@ function createTerminalHost(input: CreateTerminalHostInput): MountedTerminal {
         openedUrls.push(url);
       },
       onFilePaste: (file) => {
-        filePastes.push(file);
+        filePastes.push(file(null));
       },
     },
   });

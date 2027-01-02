@@ -8,6 +8,8 @@ export interface TerminalFile {
   bytes: Uint8Array;
 }
 
+export type TerminalFileReader = (maxBytes: number | null) => Promise<TerminalFile | null>;
+
 /** The pane's host and terminal: where a file is stored and where its path is pasted. */
 export interface TerminalFilePasteTarget {
   /** Largest file the host connection carries, or null for no limit. */
@@ -35,11 +37,11 @@ export class TerminalFilePasteQueue {
 
   constructor(private readonly events: TerminalFilePasteEvents) {}
 
-  /** Queues a gesture. `file` resolves to null when the gesture carried no file. */
-  add(file: Promise<TerminalFile | null>, target: TerminalFilePasteTarget): void {
+  /** Keep only the gesture handle until the preceding upload finishes. */
+  add(read: TerminalFileReader, target: TerminalFilePasteTarget): void {
     const generation = this.generation;
     this.pending += 1;
-    this.tail = this.tail.then(() => this.paste(file, target, generation));
+    this.tail = this.tail.then(() => this.paste(read, target, generation));
   }
 
   /** Drops queued and in-flight gestures. Returns whether any were dropped. */
@@ -54,13 +56,14 @@ export class TerminalFilePasteQueue {
   }
 
   private async paste(
-    read: Promise<TerminalFile | null>,
+    read: TerminalFileReader,
     target: TerminalFilePasteTarget,
     generation: number,
   ): Promise<void> {
     const isCurrent = () => generation === this.generation;
     try {
-      const file = await read;
+      if (!isCurrent()) return;
+      const file = await read(target.maxUploadBytes);
       if (!file || !isCurrent()) {
         return;
       }
@@ -101,7 +104,8 @@ function toShellSafeFileName(fileName: string): string {
   return fileName.replace(/[^\w.-]/g, "_");
 }
 
-export async function readTerminalFile(file: File): Promise<TerminalFile> {
+export async function readTerminalFile(file: File, maxBytes: number | null): Promise<TerminalFile> {
+  assertUploadSize({ fileName: file.name, size: file.size, maxBytes });
   return {
     fileName: file.name,
     mimeType: file.type,

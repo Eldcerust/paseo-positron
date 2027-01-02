@@ -67,6 +67,7 @@ import {
   TerminalFilePasteQueue,
   terminalFileFromBase64,
   type TerminalFile,
+  type TerminalFileReader,
 } from "@/terminal/file-paste";
 import { useToast } from "@/contexts/toast-context";
 import type { DismissToast } from "@/components/toast-host";
@@ -75,7 +76,7 @@ import { useFileDrop } from "@/components/file-drop/use-file-drop";
 import type { DroppedItem } from "@/components/file-drop/types";
 import { useIsLocalDaemon } from "@/hooks/use-is-local-daemon";
 import { getDesktopHost } from "@/desktop/host";
-import { routeTerminalDrop, type TerminalFileReader } from "@/terminal/drop/terminal-file-drop";
+import { routeTerminalDrop } from "@/terminal/drop/terminal-file-drop";
 import { prepareDroppedPathsForTerminal } from "@/terminal/drop/terminal-path";
 import { toErrorMessage } from "@/utils/error-messages";
 import {
@@ -989,7 +990,7 @@ function TerminalPaneLive({
       return;
     }
     const maxUploadBytes = getUploadMaxBytes(client);
-    filePastes.add(read(maxUploadBytes), {
+    filePastes.add(read, {
       maxUploadBytes,
       upload: async (upload) => {
         if (!client || !canPaste) {
@@ -1003,10 +1004,6 @@ function TerminalPaneLive({
       },
       paste: pasteTerminalText,
     });
-  });
-
-  const handleFilePaste = useStableEvent((file: Promise<TerminalFile | null>) => {
-    pasteFile(() => file);
   });
 
   const handleDroppedFiles = useStableEvent((items: DroppedItem[]) => {
@@ -1115,9 +1112,9 @@ function TerminalPaneLive({
     })
       .catch(() => false)
       .then((pastedText) => (pastedText ? null : readNativeClipboardImage()));
-    handleFilePaste(image);
+    pasteFile(() => image);
     void image.catch(() => null).then(() => refreshClipboardAvailability());
-  }, [canPaste, handleFilePaste, requestTerminalReflow, refreshClipboardAvailability]);
+  }, [canPaste, pasteFile, requestTerminalReflow, refreshClipboardAvailability]);
 
   const handleTerminalCopy = useCallback(() => {
     void emulatorRef.current
@@ -1326,7 +1323,7 @@ function TerminalPaneLive({
             onFocus={handleTerminalFocus}
             onResize={handleTerminalResize}
             onTerminalKey={handleTerminalKey}
-            onFilePaste={handleFilePaste}
+            onFilePaste={pasteFile}
             onInputModeChange={handleInputModeChange}
             onSelectionChange={handleSelectionChange}
             onResolveLocalFileLink={handleResolveLocalFileLink}
