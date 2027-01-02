@@ -4,6 +4,9 @@ title: Fix iOS Pill Hub search collapsing behind the keyboard
 status: To Do
 assignee: []
 created_date: '2027-01-02T10:42:13Z'
+updated_date: '2027-01-02T10:43:16Z'
+field_updated_at:
+  content: '2027-01-02T10:43:16.823Z'
 labels: []
 dependencies: []
 priority: high
@@ -23,4 +26,11 @@ workflow_history:
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [ ] #1 Title, search and results remain usable through focus, typing, dismissal and reopening on iPhone.
+- [ ] #2 Rapid typing, deleting, clearing and reopening search with many, one and zero matches must keep the sheet and page stable on both axes. Only the tool strip may scroll to reveal the selected tab.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+User reports repeated clipping up, down, left and right while searching. This occurs after opening. ToolSearch autofocus expands to 148px with 14px input text. ToolStrip remeasures and scrolls to selection as results change. The shell drops keyboard positioning at visualViewport.scale != 1. Check focus zoom, page offsets, sheet bounds and strip scrollLeft on a common clock without recording query contents. These are hypotheses pending a device trace.
+<!-- SECTION:NOTES:END -->
