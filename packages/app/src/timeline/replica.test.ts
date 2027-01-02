@@ -2282,7 +2282,7 @@ function openChat(
   };
 }
 
-describe("a chat that was empty when it went offline", () => {
+describe("chat history on open and reconnect", () => {
   const EPOCH = "epoch-1";
   const PROMPT = "stream through a reconnect";
   const THOUGHT = "Thinking before the reply.";
@@ -2372,6 +2372,122 @@ describe("a chat that was empty when it went offline", () => {
   function settleChat(chat: ReturnType<typeof openChat>, daemon: DaemonTimeline): Promise<void> {
     return chat.settle((request) => daemon.page(request));
   }
+
+  function shownTexts() {
+    return rows().map((row) => row.text);
+  }
+
+  function openSavedChat(saved: CachedTimeline, sync: boolean) {
+    useSessionStore.getState().initializeSession(SERVER_ID, null);
+    const commits: CachedTimeline[] = [];
+    const chat = openChat(
+      {
+        readTimelineSync: () => (sync ? saved : undefined),
+        readTimeline: async () => saved,
+        commitTimeline: (_serverId, _agentId, timeline) => commits.push(cacheCommit(timeline)),
+      },
+      {
+        observe: (_ids, cursors) => ({
+          ready: Promise.resolve(
+            cursors?.[AGENT_ID] ? { timelines: { [AGENT_ID]: "current" as const } } : {},
+          ),
+          release: async () => undefined,
+        }),
+      },
+    );
+    return { ...chat, commits };
+  }
+
+  function twoExchanges() {
+    const daemon = new DaemonTimeline();
+    daemon.record({ type: "user_message", text: "earlier", messageId: "first" });
+    daemon.record({ type: "assistant_message", text: "previous", messageId: "previous" });
+    daemon.record({ type: "user_message", text: "latest", messageId: "question" });
+    daemon.record({ type: "assistant_message", text: "reply", messageId: "answer" });
+    return daemon;
+  }
+
+  function latestExchange(start = 3): CachedTimeline {
+    return {
+      agentId: AGENT_ID,
+      items: [
+        {
+          kind: "user_message",
+          id: "question",
+          text: "latest",
+          timestamp: new Date(TIMESTAMP),
+          timelineCursor: { epoch: EPOCH, seq: start, anchorSeq: start },
+        },
+        item("answer", "reply", start + 1),
+      ],
+      range: { epoch: EPOCH, startSeq: start, endSeq: start + 1 },
+      hasOlder: false,
+    };
+  }
+
+  it.each([
+    { name: "complete first turn", start: 1, hasOlder: false },
+    { name: "paginated tail", start: 3, hasOlder: true },
+  ])("keeps the freshness shortcut for a $name", async ({ start, hasOlder }) => {
+    const chat = openSavedChat({ ...latestExchange(start), hasOlder }, false);
+    try {
+      await chat.settle(() => {
+        throw new Error("A valid current cache should not need a page");
+      });
+      expect(shownTexts()).toEqual(["latest", "reply"]);
+    } finally {
+      chat.owner.dispose();
+    }
+  });
+
+  it.each([
+    { sync: true, startSeq: 3 },
+    { sync: false, startSeq: 3 },
+    { sync: false, startSeq: 1 },
+  ])(
+    "repairs a missing prefix despite a current end cursor (sync=$sync, start=$startSeq)",
+    async ({ sync, startSeq }) => {
+      const daemon = twoExchanges();
+      const chat = openSavedChat(
+        { ...latestExchange(), range: { epoch: EPOCH, startSeq, endSeq: 4 } },
+        sync,
+      );
+      try {
+        const reads: string[] = [];
+        await chat.settle((request) => {
+          reads.push(request.direction);
+          expect(shownTexts()).toEqual(["latest", "reply"]);
+          return daemon.page(request);
+        });
+        expect(reads).toEqual(["tail"]);
+        expect(shownTexts()).toEqual(["earlier", "previous", "latest", "reply"]);
+        expect(chat.commits.at(-1)?.range).toEqual({ epoch: EPOCH, startSeq: 1, endSeq: 4 });
+        chat.owner.setConnected(false);
+        chat.owner.setConnected(true);
+        await chat.settle(() => {
+          throw new Error("A repaired chat should resume at its verified cursor");
+        });
+      } finally {
+        chat.owner.dispose();
+      }
+    },
+  );
+
+  it("keeps a live message arriving during a cache repair exactly once", async () => {
+    const daemon = twoExchanges();
+    const chat = openSavedChat(latestExchange(), true);
+    try {
+      const read = await chat.nextFetch();
+      const page = daemon.page(read.request);
+      chat.live(daemon.record({ type: "user_message", text: "new", messageId: "new" }));
+      read.deliver(page);
+      await settleChat(chat, daemon);
+      expect(shownTexts()).toEqual(["earlier", "previous", "latest", "reply", "new"]);
+      expect(loadedEnd()).toEqual({ epoch: EPOCH, endSeq: 5 });
+    } finally {
+      chat.owner.dispose();
+    }
+  });
 
   function rows(): Array<{ kind: StreamItem["kind"]; text: string }> {
     const session = useSessionStore.getState().sessions[SERVER_ID];

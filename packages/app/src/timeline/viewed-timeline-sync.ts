@@ -50,6 +50,22 @@ export interface TimelineReplicaStorage {
   commitTimeline(serverId: string, agentId: string, timeline: TimelineCacheUpdate): void;
 }
 
+// Freshness only compares the end cursor. A saved suffix marked as the whole
+// chat would otherwise stay "current" forever. Keep it visible, but let the
+// normal bootstrap read verify the tail, including after a rewind. A real
+// paginated tail already has a way to load the preceding rows.
+function resumableCacheRange(stored: CachedTimeline): CachedTimeline["range"] {
+  const { range, items, hasOlder } = stored;
+  if (!range || !items.length) return null;
+  if (hasOlder) return range;
+  if (range.startSeq > 1) return null;
+  const first = items[0];
+  // Older copies can claim coverage from seq 1 despite starting at a later
+  // prompt. Updates change seq but never the prompt's original anchor.
+  if (first?.kind === "user_message" && (first.timelineCursor?.anchorSeq ?? 0) > 1) return null;
+  return range;
+}
+
 function applyCachedTimeline(input: {
   serverId: string;
   agentId: string;
@@ -62,7 +78,8 @@ function applyCachedTimeline(input: {
   // What the chat already loaded, live rows included, is at least as new as its saved copy.
   if (currentTimeline.status === "synced" || currentTimeline.range) return;
   // Nor does a copy that only paints replace rows that are already painted.
-  if (!input.stored.range && currentTimeline.status !== "cold") return;
+  const range = resumableCacheRange(input.stored);
+  if (!range && currentTimeline.status !== "cold") return;
   const liveItems =
     currentTimeline.status === "painted"
       ? [...currentTimeline.items, ...(currentHead ?? [])]
@@ -76,7 +93,7 @@ function applyCachedTimeline(input: {
     ),
     preserveContinuity: true,
     // Display-only rows claim no coverage over the live head.
-    canonicalCoverage: input.stored.range ?? {
+    canonicalCoverage: range ?? {
       epoch: liveItems.find((item) => item.timelineCursor)?.timelineCursor?.epoch ?? "",
       endSeq: null,
     },
@@ -84,7 +101,7 @@ function applyCachedTimeline(input: {
   useSessionStore.getState().applyAgentTimelineResponseState(input.serverId, input.agentId, {
     items: replacement.tail,
     head: replacement.head,
-    range: input.stored.range,
+    range,
     older: input.stored.hasOlder ? "available" : "none",
     newer: false,
     synchronized: false,

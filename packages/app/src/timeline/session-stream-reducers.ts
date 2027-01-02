@@ -472,7 +472,12 @@ function acceptAfterCoverage(
     return rejectCoverage(currentCursor);
   }
   if (!currentCursor) {
-    return acceptCoverage({ epoch: payload.epoch, ...page });
+    // This page also defines the oldest loaded row. Later forward pages
+    // describe rows already loaded and must not change that boundary.
+    return acceptCoverage(
+      { epoch: payload.epoch, ...page },
+      payload.hasOlder ? "available" : "none",
+    );
   }
   if (currentCursor.epoch !== payload.epoch || page.endSeq <= currentCursor.endSeq) {
     return rejectCoverage(currentCursor);

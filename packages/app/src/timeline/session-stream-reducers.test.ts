@@ -421,6 +421,22 @@ const baseStreamInput: ProcessAgentStreamEventInput = {
 // ---------------------------------------------------------------------------
 
 describe("processTimelineResponse", () => {
+  it("keeps older history reachable when a forward page establishes the first range", () => {
+    const result = processTimelineResponse({
+      ...baseTimelineInput,
+      payload: {
+        ...baseTimelineInput.payload,
+        direction: "after",
+        window: { minSeq: 1, maxSeq: 8, nextSeq: 9 },
+        startCursor: { seq: 8 },
+        endCursor: { seq: 8 },
+        entries: [makeTimelineEntry(8, "latest")],
+        hasOlder: true,
+      },
+    });
+    expect(result.older).toBe("available");
+  });
+
   it("discards an unchanged resume tail without replacing timeline state", () => {
     const canonical = createUserMessage({
       id: "canonical-prompt",
