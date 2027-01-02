@@ -223,3 +223,41 @@ test.each([
   });
   f.client.close();
 });
+
+test("a completed live workspace receipt recovers a missing reply without resending", async () => {
+  const f = fixture(true);
+  const result = f.client.createWorkspace(f.input);
+  f.client.receive({
+    kind: "workspace",
+    idempotencyKey: f.input.idempotencyKey,
+    revision: 3,
+    phase: "completed",
+    workspaceId: workspace.id,
+    agentId: agent.id,
+    workspace,
+    agent,
+    error: null,
+  });
+  await expect(result).resolves.toMatchObject({ workspace, agent, error: null });
+  expect(f.requests).toHaveLength(1);
+  f.client.close();
+}, 2000);
+
+test("a direct workspace reply still supplies setup details after the live receipt", async () => {
+  const f = fixture(true);
+  const result = f.client.createWorkspace(f.input);
+  f.client.receive({
+    kind: "workspace",
+    idempotencyKey: f.input.idempotencyKey,
+    revision: 3,
+    phase: "completed",
+    workspaceId: workspace.id,
+    agentId: agent.id,
+    workspace,
+    agent,
+    error: null,
+  });
+  f.resolve({ workspace, agent, error: null, setupTerminalId: "setup" });
+  expect((await result).setupTerminalId).toBe("setup");
+  f.client.close();
+});
