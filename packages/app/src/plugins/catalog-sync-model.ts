@@ -171,8 +171,14 @@ export function syncPluginCatalog({
     "status.plugin_catalog_changed",
     "status.plugin_settings_changed",
   ]);
+  // A slow event subscription must not prevent the first plugin registrations.
+  // Still reconcile on the real snapshot to pick up changes during that gap.
+  const firstSnapshotTimer = setTimeout(() => {
+    if (!cancelled && !latestCatalog) void refresh();
+  }, 2000);
   observation.subscribe({
     snapshot: () => {
+      clearTimeout(firstSnapshotTimer);
       void refresh().then(() => {
         if (cancelled) return undefined;
         // Retained replicas miss offline writes and do not refetch when a screen mounts.
@@ -206,6 +212,7 @@ export function syncPluginCatalog({
   });
   return () => {
     cancelled = true;
+    clearTimeout(firstSnapshotTimer);
     clearTimeout(retryTimer);
     abortController.abort();
     unsubscribeApprovals?.();

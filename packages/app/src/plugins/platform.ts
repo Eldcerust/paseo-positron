@@ -1,8 +1,10 @@
 import type { PluginHostProps } from "@getpaseo/plugin/client";
+import { iosBridge, mobileBridge } from "@/utils/ios-bridge";
 import { Platform } from "react-native";
 
 /** The platform plugins see in `layout.platform`. */
 export function resolvePluginPlatform(): PluginHostProps["layout"]["platform"] {
+  if (mobileBridge) return iosBridge ? "ios" : "android";
   if (Platform.OS === "ios") return "ios";
   if (Platform.OS === "android") return "android";
   return "web";

@@ -1,6 +1,6 @@
 import { getPluginClientApi } from "./client-state/api";
 import appPackage from "../../package.json";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { QueryObserver } from "@tanstack/react-query";
 import { DaemonClient } from "@getpaseo/client/internal/daemon-client";
 import type {
@@ -247,6 +247,31 @@ it("keeps a restored plugin screen loading until its catalog arrives", async () 
   await expect.poll(() => h.registry.getCatalogStatus("host")).toBe("ready");
   expect(h.installed().id).toBe("reports");
   expect(client.fetches).toBe(1);
+});
+
+it("installs plugins while the event subscription waits for its first snapshot", async () => {
+  class DelayedClient extends CatalogClient {
+    override observeEvents(events: Parameters<DaemonClient["observeEvents"]>[0]): Observation {
+      const observation = super.observeEvents(events);
+      return {
+        ...observation,
+        subscribe: (observer) => observation.subscribe({ ...observer, snapshot: () => {} }),
+      };
+    }
+  }
+  const h = harness();
+  const client = new DelayedClient();
+  vi.useFakeTimers();
+  try {
+    const stop = h.sync({ client });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(h.installed().id).toBe("reports");
+    stop();
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(client.fetches).toBe(1);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("settles an empty catalog without leaving missing plugin screens loading", async () => {
