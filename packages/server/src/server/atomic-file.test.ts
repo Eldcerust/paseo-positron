@@ -7,6 +7,7 @@ import {
   renameToFreeName,
   renameWithWindowsRetry,
   writeFileAtomic,
+  writeFileAtomicWith,
   writeJsonFileAtomic,
 } from "./atomic-file.js";
 
@@ -427,4 +428,17 @@ it("renames a file only to a free name", async () => {
 
   await renameToFreeName(source, path.join(directory, "free.txt"));
   expect((await fs.readdir(directory)).sort()).toEqual(["free.txt", "taken.txt"]);
+});
+
+it("removes partial chunks and retains the previous file when a streamed copy fails", async () => {
+  const file = path.join(directory, "skill");
+  await fs.writeFile(file, "previous");
+  await expect(
+    writeFileAtomicWith(file, async (output) => {
+      await output.writeFile(new Uint8Array(65536));
+      throw new Error("interrupted");
+    }),
+  ).rejects.toThrow("interrupted");
+  expect(await fs.readFile(file, "utf8")).toBe("previous");
+  expect(await fs.readdir(directory)).toEqual(["skill"]);
 });

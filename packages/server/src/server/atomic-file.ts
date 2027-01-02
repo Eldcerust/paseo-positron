@@ -55,6 +55,15 @@ export async function writeFileAtomic(
   data: string | NodeJS.ArrayBufferView | Iterable<string>,
   operations: Partial<AtomicFileRuntime> = runtime,
 ): Promise<void> {
+  return writeFileAtomicWith(filePath, (handle) => writeHandlePayload(handle, data), operations);
+}
+
+/** Publish only after the writer finishes and the temporary file is flushed. */
+export async function writeFileAtomicWith(
+  filePath: string,
+  write: (handle: AtomicFileHandle) => Promise<void>,
+  operations: Partial<AtomicFileRuntime> = runtime,
+): Promise<void> {
   const resolved: AtomicFileRuntime =
     operations === runtime ? runtime : { ...runtime, ...operations };
   await fs.mkdir(path.dirname(filePath), { recursive: true });
@@ -67,7 +76,7 @@ export async function writeFileAtomic(
   try {
     try {
       handle = await resolved.open(tempPath, "w");
-      await writeHandlePayload(handle, data);
+      await write(handle);
       await handle.sync();
       flushed = true;
     } finally {

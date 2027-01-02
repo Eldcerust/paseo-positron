@@ -20,7 +20,7 @@ import {
   type SkillSelection,
   type SkillTargets,
 } from "./operations.js";
-import { listFilesRecursive } from "./sync.js";
+import { hashFile, listFilesRecursive, manifestText } from "./sync.js";
 
 export interface SkillsTransaction {
   /** Convergence stuck. Drop the staged copies. */
@@ -219,18 +219,17 @@ async function listAllFiles(rootDir: string): Promise<string[]> {
   return files;
 }
 
-async function expectedSyncedFiles(sourceDir: string, name: string): Promise<Map<string, Buffer>> {
+async function expectedSyncedFiles(sourceDir: string, name: string): Promise<Map<string, string>> {
   const skillDir = path.join(sourceDir, name);
-  const files = new Map<string, Buffer>();
+  // Recovery retains only digests across roots, never the bundled payloads.
   const hashes: Record<string, string> = {};
   for (const rel of await listFilesRecursive(skillDir)) {
-    const contents = await readFile(path.join(skillDir, rel));
-    files.set(rel, contents);
-    hashes[rel] = createHash("sha256").update(contents).digest("hex");
+    hashes[rel] = await hashFile(path.join(skillDir, rel));
   }
+  const files = new Map(Object.entries(hashes));
   files.set(
     MANAGED_FILES_MANIFEST,
-    Buffer.from(`${JSON.stringify({ version: 1, files: hashes }, null, 2)}\n`),
+    createHash("sha256").update(manifestText(hashes)).digest("hex"),
   );
   return files;
 }
@@ -273,13 +272,10 @@ async function mergeBackupDirectory(livePath: string, backupPath: string | null)
         continue;
       }
       if (sourceInfo.isFile() && targetInfo.isFile()) {
-        const [sourceContents, targetContents] = await Promise.all([
-          readFile(source),
-          readFile(target),
-        ]);
         if (
-          !sourceContents.equals(targetContents) ||
-          (sourceInfo.mode & 0o777) !== (targetInfo.mode & 0o777)
+          sourceInfo.size !== targetInfo.size ||
+          (sourceInfo.mode & 0o777) !== (targetInfo.mode & 0o777) ||
+          (await hashFile(source)) !== (await hashFile(target))
         ) {
           hasConflict = true;
         }
@@ -384,13 +380,14 @@ async function undoSyncedDirectory(
   transactionDir: string,
   livePath: string,
   backupPath: string | null,
-  expectedFiles: ReadonlyMap<string, Buffer>,
+  expectedFiles: ReadonlyMap<string, string>,
 ): Promise<void> {
   for (const rel of await listAllFiles(livePath)) {
     const target = path.join(livePath, rel);
-    const current = await readFile(target).catch(() => null);
     const expected = expectedFiles.get(rel);
-    if (current === null || expected === undefined || !current.equals(expected)) continue;
+    if (expected === undefined) continue;
+    const info = await lstat(target).catch(() => null);
+    if (!info?.isFile() || (await hashFile(target).catch(() => null)) !== expected) continue;
     await restoreStagedEntry(livePath, backupPath, rel);
   }
 
@@ -413,7 +410,7 @@ async function restore(
 ): Promise<void> {
   // Nothing was converged yet, so the live tree is already the pre-save state.
   if (manifest.phase === "capturing") return;
-  const expectedByName = new Map<string, Map<string, Buffer>>();
+  const expectedByName = new Map<string, Map<string, string>>();
   const claimedQuarantines = new Set<string>();
   for (const entry of manifest.entries) {
     const backup = resolveBackupPath(transactionDir, entry.backupPath);

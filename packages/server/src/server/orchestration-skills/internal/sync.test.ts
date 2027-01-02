@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -49,6 +50,23 @@ describe("syncSkills", () => {
 
   afterEach(async () => {
     await fs.rm(sandbox.root, { recursive: true, force: true });
+  });
+
+  it("preserves exact manifest bytes and binary data across chunk boundaries", async () => {
+    const data = Buffer.alloc(131075, 0xab);
+    data[65536] = 0;
+    const source = path.join(sandbox.sourceDir, "paseo");
+    await fs.mkdir(source);
+    await fs.writeFile(path.join(source, "blob"), data);
+    const options = { ...sandbox, skillNames: ["paseo"] };
+    await syncSkills(options);
+    const dst = path.join(sandbox.agentsDir, "paseo");
+    const hash = createHash("sha256").update(data).digest("hex");
+    expect(await fs.readFile(path.join(dst, ".paseo-managed-files.json"), "utf8")).toBe(
+      JSON.stringify({ version: 1, files: { blob: hash } }, null, 2) + "\n",
+    );
+    expect((await fs.readFile(path.join(dst, "blob"))).equals(data)).toBe(true);
+    expect((await syncSkills(options)).changedFiles).toBe(0);
   });
 
   it("overwrites on-disk skill content when the bundle differs", async () => {

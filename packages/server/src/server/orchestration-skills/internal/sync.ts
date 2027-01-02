@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 
-import { writeFileAtomic } from "../../atomic-file.js";
+import { writeFileAtomic, writeFileAtomicWith, type AtomicFileHandle } from "../../atomic-file.js";
 
 export interface SkillSyncOptions {
   sourceDir: string;
@@ -24,12 +24,21 @@ interface ManagedFilesManifest {
   files: Record<string, string>;
 }
 
-async function writeFileIfChanged(srcPath: string, dstPath: string): Promise<boolean> {
-  const src = await fs.readFile(srcPath);
-  const dst = await fs.readFile(dstPath).catch(() => null);
-  if (dst && src.equals(dst)) return false;
-  await fs.mkdir(path.dirname(dstPath), { recursive: true });
-  await writeFileAtomic(dstPath, src);
+async function writeFileIfChanged(
+  srcPath: string,
+  dstPath: string,
+  expected: string,
+): Promise<boolean> {
+  const current = await hashFile(dstPath).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  });
+  if (current === expected) return false;
+  await writeFileAtomicWith(dstPath, async (handle) => {
+    if ((await hashFile(srcPath, handle)) !== expected) {
+      throw new Error(`Skill changed during sync: ${srcPath}`);
+    }
+  });
   return true;
 }
 
@@ -74,17 +83,34 @@ function safeParseJson(raw: string): unknown {
   }
 }
 
-async function hashFile(filePath: string): Promise<string> {
-  const buf = await fs.readFile(filePath);
-  return createHash("sha256").update(buf).digest("hex");
+export async function hashFile(filePath: string, copyTo?: AtomicFileHandle): Promise<string> {
+  const file = await fs.open(filePath, "r");
+  try {
+    const hash = createHash("sha256");
+    const buffer = Buffer.allocUnsafe(64 * 1024);
+    while (true) {
+      const { bytesRead } = await file.read(buffer, 0, buffer.length, null);
+      if (!bytesRead) break;
+      const chunk = buffer.subarray(0, bytesRead);
+      hash.update(chunk);
+      if (copyTo) await copyTo.writeFile(chunk);
+    }
+    return hash.digest("hex");
+  } finally {
+    await file.close();
+  }
+}
+
+export function manifestText(files: Record<string, string>): string {
+  const manifest: ManagedFilesManifest = { version: 1, files };
+  return `${JSON.stringify(manifest, null, 2)}\n`;
 }
 
 async function writeManifestIfChanged(
   dstDir: string,
   files: Record<string, string>,
 ): Promise<boolean> {
-  const manifest: ManagedFilesManifest = { version: 1, files };
-  const next = `${JSON.stringify(manifest, null, 2)}\n`;
+  const next = manifestText(files);
   const manifestPath = path.join(dstDir, MANAGED_FILES_MANIFEST);
   const current = await fs.readFile(manifestPath, "utf-8").catch(() => null);
   if (current === next) return false;
@@ -151,7 +177,7 @@ async function syncDirectoryFiles(srcDir: string, dstDir: string): Promise<numbe
   ]);
   let changed = 0;
   for (const rel of files) {
-    if (await writeFileIfChanged(path.join(srcDir, rel), path.join(dstDir, rel))) {
+    if (await writeFileIfChanged(path.join(srcDir, rel), path.join(dstDir, rel), srcHashes[rel]!)) {
       changed++;
     }
   }
