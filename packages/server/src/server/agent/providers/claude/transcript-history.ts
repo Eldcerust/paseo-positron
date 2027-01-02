@@ -1,3 +1,4 @@
+import { sidechainRange } from "@getpaseo/protocol/positron-rust";
 import { constants as bufferConstants } from "node:buffer";
 import { awaitLater } from "../../../../utils/await-later.js";
 import { assignTaskNotificationReplayIds } from "./task-notification-tool-call.js";
@@ -18,6 +19,8 @@ import {
 const READ_CHUNK_BYTES = 1024 * 1024;
 // Async iteration between reads uses microtasks, including work inside the consumer.
 const REPLAY_SLICE_MS = 10;
+// Any escaped letter in the ASCII key starts with this JSON escape prefix.
+const ASCII_ESCAPE = Buffer.from("\\u00");
 const IS_SIDECHAIN_KEY = Buffer.from('"isSidechain"');
 
 interface TranscriptEntry extends ClaudeReplayEntry {
@@ -83,10 +86,11 @@ function seamHasSidechainKey(piece: Buffer, next: Buffer, keyLen: number): boole
   const seam = Buffer.allocUnsafe(seamLen * 2);
   piece.copy(seam, 0, piece.length - seamLen);
   next.copy(seam, seamLen, 0, seamLen);
-  return seam.includes(IS_SIDECHAIN_KEY);
+  return seam.includes(IS_SIDECHAIN_KEY) || seam.includes(ASCII_ESCAPE);
 }
 
 function piecesMayHaveSidechainTrue(pieces: readonly Buffer[]): boolean {
+  if (pieces.some((piece) => piece.includes(ASCII_ESCAPE))) return true;
   const keyLen = IS_SIDECHAIN_KEY.length;
   if (pieces.length === 1) {
     const piece = pieces[0]!;
@@ -237,6 +241,7 @@ function handleSingleChunkSidechainLine(
   end: number,
   count: number,
   nextKeyIdx: number,
+  possibleEscape: boolean,
   file: string,
   isHistoryPath: boolean,
   offset: number,
@@ -248,8 +253,17 @@ function handleSingleChunkSidechainLine(
     return { didParse: false, nextKeyIdx };
   }
   const scan = scanRangeForSidechainTrue(buffer, start, end, count, nextKeyIdx);
-  if (scan.mayBeSidechain) {
-    const entry = parseRecord(buffer.toString("utf8", start, end));
+  if (scan.mayBeSidechain || possibleEscape) {
+    // Index only. Replay still parses the complete record from the original file.
+    const range = sidechainRange?.(buffer, start, end);
+    const idStart = start + ((range ?? 0) >>> 16);
+    const entry =
+      range === undefined
+        ? parseRecord(buffer.toString("utf8", start, end))
+        : {
+            isSidechain: true,
+            agentId: buffer.toString("utf8", idStart, idStart + (range & 65535)),
+          };
     recordSidechainEntry(
       entry,
       file,
@@ -290,17 +304,21 @@ async function scanSidechainFile(
     remaining -= count;
     let sliceStartedAt = performance.now();
     let nextKeyIdx = findNextSidechainKey(buffer, 0, count);
+    let nextEscape = buffer.indexOf(ASCII_ESCAPE);
     let start = 0;
     let end: number;
     while ((end = buffer.indexOf(10, start)) !== -1 && end < count) {
       let didParse = false;
       if (pending.pieces.length === 0 && !pending.oversized) {
+        if (nextEscape !== -1 && nextEscape < start)
+          nextEscape = buffer.indexOf(ASCII_ESCAPE, start);
         const res = handleSingleChunkSidechainLine(
           buffer,
           start,
           end,
           count,
           nextKeyIdx,
+          nextEscape !== -1 && nextEscape < end,
           file,
           isHistoryPath,
           offset,

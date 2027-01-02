@@ -1,3 +1,4 @@
+import { rustLines } from "@getpaseo/protocol/positron-rust";
 export interface LineEnd {
   contentEnd: number;
   nextLineStart: number;
@@ -76,6 +77,29 @@ export function isAsciiAlnum(ch: string | undefined): boolean {
   if (!ch) return false;
   const code = ch.charCodeAt(0);
   return (code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
+}
+
+// Forward scans may skip table bodies. Keep an independent cursor per scan,
+// and use the normal reader if a caller ever seeks backwards.
+export function prepareMixedLineReader(source: string) {
+  if (!rustLines || source.length < 4096 || source.length >= 65536) return undefined;
+  // Two short indexOf calls are cheaper than copying a regular CRLF document.
+  const cr = source.indexOf("\r");
+  if (cr === -1 || source.indexOf("\n") === cr + 1) return undefined;
+  const ends = rustLines(source);
+  if (!ends) return undefined;
+  let cursor = 0;
+  return (from: number): LineEnd => {
+    if (
+      (cursor > 0 && ends[cursor - 1]! >= from) ||
+      (source[from] === "\n" && source[from - 1] === "\r")
+    )
+      return findLineEnd(source, from);
+    while (cursor < ends.length && ends[cursor]! < from) cursor++;
+    const contentEnd = ends[cursor] ?? source.length;
+    const crlf = source[contentEnd] === "\r" && source[contentEnd + 1] === "\n";
+    return { contentEnd, nextLineStart: Math.min(source.length, contentEnd + (crlf ? 2 : 1)) };
+  };
 }
 
 export function findLineEnd(source: string, from: number, hasCarriageReturn?: boolean): LineEnd {

@@ -6,9 +6,15 @@ javac -source 8 -target 8 -classpath "$sdk" -d "$tmp" android-test/LinkTest.java
 d8 --min-api 24 --lib "$sdk" --output "$tmp" "$tmp"/sh/paseo/rust/test/*.class
 aapt2 link -I "$sdk" --manifest android-test/AndroidManifest.xml -o "$tmp/test.apk"
 (cd "$tmp" && jar uf test.apk classes.dex)
+if [ "${PASEO_TEST_RUST:-0}" = 1 ]; then
+  ../node_modules/.bin/esbuild ../rust/positron/platform-smoke.ts --bundle --platform=browser \
+    --outfile="$tmp/assets/positron-test.js"
+  (cd "$tmp" && jar uf test.apk assets/positron-test.js)
+fi
 bash sign-android "$tmp/test.apk" "$tmp/signed.apk"
 adb install -r "$tmp/signed.apk"
 adb shell am instrument -w sh.paseo.rust.test/.LinkTest >"$tmp/results"
 cat "$tmp/results"
 grep -q "INSTRUMENTATION_CODE: -1" "$tmp/results"
 for route in direct href data-rchref data-bclinkhref; do grep -q "$route=PASS" "$tmp/results"; done
+if [ "${PASEO_TEST_RUST:-0}" = 1 ]; then grep -q "rust=PASS" "$tmp/results"; fi

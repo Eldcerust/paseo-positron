@@ -1,3 +1,5 @@
+import { rustFuzzy, rustCompact } from "../positron-rust.js";
+
 /**
  * Ranked text matching shared by the app's pickers and the daemon's history
  * search. A match is a tier plus the offset it was found at; lower is better on
@@ -300,6 +302,15 @@ function matchFuzzy(query: string, text: string, policy: FuzzyPolicy): boolean {
   const queryLen = query.length;
   if (maxEdits <= 0 || queryLen <= maxEdits) return false;
 
+  const result = !policy.transpositionsOnly ? rustFuzzy?.(query, text, maxEdits) : undefined;
+  if (result !== undefined) {
+    if (result < 0) return false;
+    matchedTier = TIER_FUZZY;
+    // Rust packs the UTF-16 word offset above two edit-distance bits.
+    matchedOffset = result >>> 2;
+    matchedSpread = result & 3;
+    return true;
+  }
   const textLen = text.length;
   const transpositionsOnly = policy.transpositionsOnly;
   const band = Math.floor(maxEdits);
@@ -346,6 +357,10 @@ function hasFuzzyMatch(query: string, text: string, policy: FuzzyPolicy): boolea
   const queryLen = query.length;
   if (maxEdits <= 0 || queryLen <= maxEdits) return false;
 
+  const result = !policy.transpositionsOnly ? rustFuzzy?.(query, text, maxEdits) : undefined;
+  if (result !== undefined) {
+    return result >= 0;
+  }
   const textLen = text.length;
   const transpositionsOnly = policy.transpositionsOnly;
   const band = Math.floor(maxEdits);
@@ -472,6 +487,15 @@ function matchCompactPath(
   if (compactLen === 0 || path.length < compactLen) return false;
   if (lowerPath.indexOf(compactFirst) === -1) return false;
   if (compactLen > 1 && lowerPath.lastIndexOf(compactLast) === -1) return false;
+  const result = rustCompact?.(compactQuery, path);
+  if (result !== undefined) {
+    if (result < 0) return false;
+    // Compact-path results carry 3 tier bits, 14 offset bits and 14 spread bits.
+    matchedTier = result & 7;
+    matchedOffset = (result >>> 3) & 16383;
+    matchedSpread = result >>> 17 || -1;
+    return true;
+  }
   const compactPath = compactString(path);
   return compactPath.length >= compactLen && matchLower(compactQuery, compactPath, null, true);
 }

@@ -15,6 +15,7 @@ import {
   classifyBlockLine,
   createBlockScanState,
   findLineEnd,
+  prepareMixedLineReader,
   isAsciiPunctuation,
   isBlankRange,
   isClosingFenceAt,
@@ -2016,9 +2017,11 @@ function scanMarkdownSourceFast(
     quotedLines: [],
   };
 
+  const readLine = ctx.hasCR ? prepareMixedLineReader(source) : undefined;
   let lineStart = 0;
   while (lineStart < ctx.len) {
-    const { contentEnd, nextLineStart } = findLineEnd(source, lineStart, ctx.hasCR);
+    const { contentEnd, nextLineStart } =
+      readLine?.(lineStart) ?? findLineEnd(source, lineStart, ctx.hasCR);
 
     if (fence.active && stepFenceLine(source, lineStart, contentEnd, fence)) {
       lineStart = nextLineStart;

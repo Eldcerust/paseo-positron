@@ -1,3 +1,4 @@
+import { rustShaping, rustWidth } from "@getpaseo/protocol/positron-rust";
 import type { TextMeasurer } from "./types";
 
 export interface PrimaryTextFace {
@@ -47,6 +48,10 @@ function isLigaturePair(prev: number, code: number): boolean {
 }
 
 export function requiresShaping(text: string): boolean {
+  if (rustShaping && text.length >= 512) {
+    const shaped = rustShaping(text);
+    if (shaped !== undefined) return shaped;
+  }
   const len = text.length;
   let prev = 0;
   for (let i = 0; i < len; i += 1) {
@@ -386,6 +391,10 @@ export function createCachedAsciiTextMetrics(primary: PrimaryTextFace): CachedAs
 
   return {
     measure(text) {
+      if (rustWidth && text.length >= 512) {
+        const width = rustWidth(text, asciiWidths);
+        if (width !== undefined) return width;
+      }
       const len = text.length;
       let width = 0;
       for (let i = 0; i < len; i += 1) {

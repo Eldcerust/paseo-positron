@@ -41,6 +41,19 @@ public class LinkTest extends Instrumentation {
         Thread.sleep(250);
       }
       report.putString("startup",eval("[window.__paseoLinkHandler,window.__PASEO_ANDROID__,document.body.innerText.slice(0,80)]"));
+      // Optional probe packaged only in the instrumentation APK. Execute it in
+      // the installed app's WebView with that WebView's actual Wasm policy.
+      if (java.util.Arrays.asList(getContext().getAssets().list("")).contains("positron-test.js")) {
+        try (java.util.Scanner source = new java.util.Scanner(
+            getContext().getAssets().open("positron-test.js"), "UTF-8")) {
+          eval("window.testRust=null;((console)=>{" + source.useDelimiter("\\A").next() +
+              "\n})({log:message=>window.testRust=message})");
+        }
+        for(int n=0;n<80 && !"true".equals(eval("!!window.testRust"));n++) Thread.sleep(100);
+        if(!"true".equals(eval("window.testRust==='PASS positron-rust 6/6'")))
+          throw new Exception("Rust WebView checks failed");
+        report.putString("rust","PASS");
+      }
       String[] attrs={"href","data-rchref","data-bclinkhref"};
       for (int i=0;i<attrs.length;i++){
         final String attr=attrs[i], dest=URL+i;
