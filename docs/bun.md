@@ -29,16 +29,16 @@ The build produces:
 
 ```text
 dist/
-  paseo-bun/
-    paseo-bun                  native AOT executable
+  paseo-positron/
+    paseo-positron-cli                  native AOT executable
     README.md                  standalone install/run/update instructions
     LICENSE
     build-info.json            version, target, source and compiler provenance
     packages/                  daemon, workers, plugins, skills and native modules
     node_modules/              traced runtime dependencies and workspace links
     aot-entry.js               worker dispatcher used to compile the executable
-  paseo-bun-0.19.3-linux-x64-aot.tar.gz
-  paseo-bun-0.19.3-linux-x64-aot.tar.gz.sha256
+  paseo-positron-cli-0.19.3-linux-x64-aot.tar.gz
+  paseo-positron-cli-0.19.3-linux-x64-aot.tar.gz.sha256
 ```
 
 See [distribution instructions](bun-dist.md) for installation and upgrades.
@@ -51,7 +51,7 @@ they are not required to run the packaged daemon and terminals.
 retains dependency licenses, applies the node-pty adapter, and runs:
 
 ```sh
-bun compile aot-entry.js --root . --production --trim --aot-allow-code-from-disk --outfile paseo-bun
+bun compile aot-entry.js --root . --production --trim --aot-allow-code-from-disk --outfile paseo-positron-cli
 ```
 
 `--trim` removes unused Bun/Node runtime APIs. The archive smoke test checks the

@@ -23,7 +23,7 @@ function run(cmd: string, args: string[], cwd = root) {
     cwd,
     stdio: "inherit",
     shell: process.platform === "win32" && cmd === "npm",
-    env: { ...process.env, PASEO_BUN_LOCAL_ONLY: "1" },
+    env: { ...process.env, PASEO_POSITRON_LOCAL_ONLY: "1" },
   });
 }
 mkdirSync(dist, { recursive: true });

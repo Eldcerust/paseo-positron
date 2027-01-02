@@ -1,4 +1,4 @@
-# Paseo Bun + Elysia + Tauri v2 Edition
+# Paseo Positron desktop
 
 This desktop distribution combines the native Bun AOT daemon and CLI, an
 Elysia HTTP host, and a Rust/Tauri v2 desktop window. This checkout builds
@@ -10,14 +10,14 @@ Native CI builds target macOS Apple Silicon (`darwin-arm64`), macOS Intel
 (`darwin-x64`), Windows x64 (`win32-x64`), and Linux x64. Download only published
 assets from the releases page; a running CI job is not a release asset.
 
-macOS desktop archives contain `paseo-bun/Paseo Bun.app`. Extract the entire
+macOS desktop archives contain `paseo-positron/Paseo Positron.app`. Extract the entire
 archive and open the app, or move the whole `.app` to Applications. The AOT
 engine and dependencies are inside the app. Builds are ad-hoc signed, without
 Apple notarization; Gatekeeper may block first launch. The separate CLI archive
-contains the standalone `paseo-bun` command and its adjacent assets.
+contains the standalone `paseo-positron-cli` command and its adjacent assets.
 
-Windows archives are portable: extract the entire `paseo-bun` directory and run
-`paseo-bun-desktop.exe`; `paseo-bun.exe` is the CLI. WebView2 Runtime is required.
+Windows archives are portable: extract the entire `paseo-positron` directory and run
+`paseo-positron.exe`; `paseo-positron-cli.exe` is the CLI. WebView2 Runtime is required.
 These builds are not Authenticode signed, so Windows may show a publisher warning.
 Use `Get-FileHash -Algorithm SHA256 <archive>` to compare with its `.sha256` file.
 Windows includes native ConPTY helpers; no Node or Bun installation is required.
@@ -27,14 +27,14 @@ and Windows desktop workflows require manual validation on those systems.
 
 ## Download and run on Linux
 
-For a single-file desktop launcher, download the x86_64 `Paseo-Bun-*.AppImage`
+For a single-file desktop launcher, download the x86_64 `Paseo-Positron-*.AppImage`
 and its matching checksum from the release. Verify it with `sha256sum -c`, make
 it executable with `chmod +x`, and run it. The AppImage uses the same GTK 3,
 WebKitGTK 4.1, and glibc baseline as the tarball. If FUSE is unavailable, run it
 with `--appimage-extract-and-run`.
 
 The launcher keeps a versioned runtime under
-`${XDG_DATA_HOME:-~/.local/share}/paseo-bun/appimage` so the daemon can keep
+`${XDG_DATA_HOME:-~/.local/share}/paseo-positron/appimage` so the daemon can keep
 running after the window closes. Use Check for updates in Settings, then
 install the offered update. Paseo verifies the new AppImage's checksum and
 atomically replaces the original file. Close and reopen it to load the new
@@ -42,17 +42,16 @@ version. Keep
 the old runtime directory while its daemon is still running. Use the tarball
 or Arch package for a standalone CLI or a systemd-managed daemon.
 
-Download matching `paseo-bun-desktop-*-linux-x64-aot.tar.gz` and `.sha256` assets
-from https://github.com/maci0/paseo-bun/releases, verify the checksum and extract:
+Download the Linux x64 desktop tarball and its checksum from the
+[Positron releases](https://github.com/Eldcerust/paseo-positron/releases).
+For a local build, run these commands in the output directory with one matching archive.
 
 ```sh
-release_url=https://github.com/maci0/paseo-bun/releases/download/bun-aot-v0.19.2
-archive=paseo-bun-desktop-0.19.2-linux-x64-aot.tar.gz
-curl -fLO "$release_url/$archive"
-curl -fLO "$release_url/$archive.sha256"
+set -- paseo-positron-[0-9]*-linux-x64-aot.tar.gz
+archive="$1"
 sha256sum -c "$archive.sha256"
 tar -xzf "$archive"
-./paseo-bun/paseo-bun-desktop
+./paseo-positron/paseo-positron
 ```
 
 Keep the entire extracted directory together. Linux needs GTK 3 and WebKitGTK
@@ -66,12 +65,12 @@ To install under `~/.local/bin`:
 
 ```sh
 mkdir -p "$HOME/.local/bin"
-install_dir=$(mktemp -d "$HOME/.local/bin/paseo-bun-desktop.XXXXXX")
-cp -a paseo-bun/. "$install_dir/"
-ln -sfn "$install_dir/paseo-bun-desktop" "$HOME/.local/bin/paseo-bun-desktop"
-ln -sfn "$install_dir/paseo-bun" "$HOME/.local/bin/paseo-bun"
+install_dir=$(mktemp -d "$HOME/.local/bin/paseo-positron.XXXXXX")
+cp -a paseo-positron/. "$install_dir/"
+ln -sfn "$install_dir/paseo-positron" "$HOME/.local/bin/paseo-positron"
+ln -sfn "$install_dir/paseo-positron-cli" "$HOME/.local/bin/paseo-positron-cli"
 "$install_dir/install-desktop.sh"
-paseo-bun-desktop
+paseo-positron
 ```
 
 ## Runtime
@@ -116,8 +115,8 @@ The web UI's agents, projects, editor, diffs and terminals use the existing
 Paseo protocol. Electron-specific integrations, including its embedded Chromium
 browser automation and desktop IPC, are not implemented by this Tauri target.
 For tarball installs, Check for updates in Settings reads `build-info.json` in the install directory
-and downloads the newest full `bun-aot-v*` desktop archive for this OS from
-`maci0/paseo-bun`. It verifies the published SHA-256 and replaces that directory
+and downloads the newest full `positron-*` desktop archive for this OS from
+`Eldcerust/paseo-positron`. It verifies the published SHA-256 and replaces that directory
 after the window closes. A prerelease is ignored, so a release has to be
 published without the pre-release flag before clients will install it. On Linux,
 Install & restart relaunches the desktop and restarts its daemon while retaining

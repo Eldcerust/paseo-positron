@@ -12,7 +12,7 @@ function fixture(localServerId: string | null = null, updater = null) {
   const root = mkdtempSync(path.join(tmpdir(), "paseo-elysia-test-"));
   writeFileSync(
     path.join(root, "index.html"),
-    '<html><head></head><script src="/app.js"></script></html>',
+    '<html><head><title>Paseo</title></head><script src="/app.js"></script></html>',
   );
   writeFileSync(path.join(root, "app.js"), 'console.log("paseo")');
   mkdirSync(path.join(root, "_expo/static/js/web"), { recursive: true });
@@ -55,7 +55,8 @@ describe("Elysia desktop UI host", () => {
     const html = await (await fetch(host.url + "/workspaces/one")).text();
     expect(html).toContain("<html>");
     expect(html).toContain(`"listen":"127.0.0.1:${host.server.port}"`);
-    expect(html).toContain("window.__PASEO_BUN_DESKTOP__=true");
+    expect(html).toContain("<title>Paseo Positron</title>");
+    expect(html).toContain("window.__PASEO_POSITRON_DESKTOP__=true");
     expect(await (await fetch(host.url + "/app.js")).text()).toContain("paseo");
     expect((await fetch(host.url + "/missing.js")).status).toBe(404);
     expect(
@@ -227,6 +228,6 @@ describe("Elysia desktop UI host", () => {
     utimesSync(indexPath, bumpedTime, bumpedTime);
     const afterMtimeChange = await (await fetch(host.url + "/index.html")).text();
     expect(afterMtimeChange).toContain("<title>v3-longer</title>");
-    expect(afterMtimeChange).toContain("window.__PASEO_BUN_DESKTOP__=true");
+    expect(afterMtimeChange).toContain("window.__PASEO_POSITRON_DESKTOP__=true");
   });
 });

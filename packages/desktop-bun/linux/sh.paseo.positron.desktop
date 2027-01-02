@@ -2,9 +2,9 @@
 Type=Application
 Name=Paseo Positron
 Comment=Paseo with native Bun AOT, Elysia and Tauri
-Exec=paseo-bun-desktop
-Icon=sh.paseo.bun
+Exec=paseo-positron
+Icon=sh.paseo.positron
 Terminal=false
 Categories=Development;
-StartupWMClass=sh.paseo.bun
+StartupWMClass=sh.paseo.positron
 StartupNotify=true

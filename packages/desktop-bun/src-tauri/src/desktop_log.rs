@@ -33,7 +33,7 @@ pub fn record(event: &str) {
     let line = format!("time_ms={now} pid={} {event} {stats}", std::process::id());
     eprintln!("{line}");
     if let Some(home) = std::env::var_os("HOME") {
-        let dir = Path::new(&home).join(".paseo-bun");
+        let dir = Path::new(&home).join(".paseo-positron");
         if let Err(error) = fs::create_dir_all(&dir)
             .and_then(|_| append(&dir.join("desktop.log"), &line, 1024 * 1024))
         {

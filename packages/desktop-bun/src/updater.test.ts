@@ -45,13 +45,13 @@ test("orders dotted versions and ignores a prefix", () => {
 test("picks the newest full release that has this platform's archive", () => {
   const releases = [
     {
-      tag_name: "bun-aot-v0.16.2",
+      tag_name: "positron-0.16.2",
       draft: false,
       prerelease: true,
       assets: asset("0.16.2"),
     },
-    { tag_name: "bun-aot-v0.16.1", draft: false, prerelease: false, assets: asset("0.16.1") },
-    { tag_name: "bun-aot-v0.16.0", draft: false, prerelease: false, assets: asset("0.16.0") },
+    { tag_name: "positron-0.16.1", draft: false, prerelease: false, assets: asset("0.16.1") },
+    { tag_name: "positron-0.16.0", draft: false, prerelease: false, assets: asset("0.16.0") },
   ];
   expect(
     selectRelease(releases, { currentVersion: "0.16.0", platform: "linux", arch: "x64" })?.version,
@@ -63,7 +63,7 @@ test("picks the newest full release that has this platform's archive", () => {
 
 test("rejects an archive whose bytes do not match the published checksum", async () => {
   const directory = temp();
-  const name = "paseo-bun-desktop-0.16.1-linux-x64-aot.tar.gz";
+  const name = "paseo-positron-0.16.1-linux-x64-aot.tar.gz";
   const bytes = Buffer.from("archive");
   const digest = createHash("sha256").update(bytes).digest("hex");
   const files = new Map<string, () => Response>([
@@ -94,7 +94,7 @@ test.skipIf(process.platform !== "linux")(
   async () => {
     const appImagePath = path.join(temp(), "My Paseo.AppImage");
     writeFileSync(appImagePath, "old");
-    const name = "Paseo-Bun-0.16.2-x86_64.AppImage";
+    const name = "Paseo-Positron-0.16.2-x86_64.AppImage";
     const url = `https://example.test/${name}`;
     const next = "new AppImage";
     const digest = createHash("sha256").update(next).digest("hex");
@@ -106,9 +106,9 @@ test.skipIf(process.platform !== "linux")(
         if (request === url) return new Response(next);
         if (request === `${url}.sha256`) return new Response(checksum);
         return Response.json([
-          { tag_name: "bun-aot-v0.16.3", assets: asset("0.16.3") },
+          { tag_name: "positron-0.16.3", assets: asset("0.16.3") },
           {
-            tag_name: "bun-aot-v0.16.2",
+            tag_name: "positron-0.16.2",
             assets: [name, `${name}.sha256`].map((file) => ({
               name: file,
               browser_download_url: `https://example.test/${file}`,
@@ -135,29 +135,29 @@ test.skipIf(process.platform === "win32")(
   "the apply script replaces the install directory after its parent exits",
   () => {
     const root = temp();
-    const install = path.join(root, "paseo-bun");
+    const install = path.join(root, "paseo-positron");
     mkdirSync(install);
     writeFileSync(path.join(install, "marker"), "old");
     const archiveDirectory = path.join(root, "source");
-    const bundle = path.join(archiveDirectory, "paseo-bun");
+    const bundle = path.join(archiveDirectory, "paseo-positron");
     mkdirSync(path.join(bundle, "bin"), { recursive: true });
     writeFileSync(path.join(bundle, "marker"), "new");
-    writeFileSync(path.join(bundle, "paseo-bun"), "#!/bin/sh\n");
-    writeFileSync(path.join(bundle, "paseo-bun-desktop"), "#!/bin/sh\n");
+    writeFileSync(path.join(bundle, "paseo-positron-cli"), "#!/bin/sh\n");
+    writeFileSync(path.join(bundle, "paseo-positron"), "#!/bin/sh\n");
     const archive = path.join(root, "update.tar.gz");
-    const packed = spawnSync("tar", ["-czf", archive, "-C", archiveDirectory, "paseo-bun"]);
+    const packed = spawnSync("tar", ["-czf", archive, "-C", archiveDirectory, "paseo-positron"]);
     expect(packed.status).toBe(0);
     const script = createApplyScript({ installDirectory: install, archivePath: archive });
     const gone = spawnSync("/bin/sh", ["-c", "exit 0"]);
     const applied = spawnSync("/bin/sh", [script, String(gone.pid)]);
     expect(applied.status, applied.stderr.toString()).toBe(0);
     expect(readFileSync(path.join(install, "marker"), "utf8")).toBe("new");
-    expect(readFileSync(path.join(install, "paseo-bun"), "utf8")).toContain("bin/sh");
+    expect(readFileSync(path.join(install, "paseo-positron-cli"), "utf8")).toContain("bin/sh");
   },
 );
 
 function asset(version: string) {
-  const name = `paseo-bun-desktop-${version}-linux-x64-aot.tar.gz`;
+  const name = `paseo-positron-${version}-linux-x64-aot.tar.gz`;
   return [name, `${name}.sha256`].map((assetName) => ({
     name: assetName,
     browser_download_url: `https://example.test/${assetName}`,
@@ -169,20 +169,20 @@ test.skipIf(process.platform !== "linux")(
   () => {
     const root = temp();
     const install = path.join(root, "install");
-    const bundle = path.join(root, "paseo-bun");
+    const bundle = path.join(root, "paseo-positron");
     mkdirSync(install);
     mkdirSync(bundle);
     writeFileSync(
-      path.join(install, "paseo-bun"),
+      path.join(install, "paseo-positron-cli"),
       '#!/bin/sh\ntest "$*" = "daemon stop --keep-terminals --timeout 30" && echo stopped\n',
       { mode: 0o755 },
     );
-    writeFileSync(path.join(bundle, "paseo-bun"), "#!/bin/sh\n", { mode: 0o755 });
-    writeFileSync(path.join(bundle, "paseo-bun-desktop"), "#!/bin/sh\necho relaunched\n", {
+    writeFileSync(path.join(bundle, "paseo-positron-cli"), "#!/bin/sh\n", { mode: 0o755 });
+    writeFileSync(path.join(bundle, "paseo-positron"), "#!/bin/sh\necho relaunched\n", {
       mode: 0o755,
     });
     const archive = path.join(root, "update.tar.gz");
-    expect(spawnSync("tar", ["-czf", archive, "-C", root, "paseo-bun"]).status).toBe(0);
+    expect(spawnSync("tar", ["-czf", archive, "-C", root, "paseo-positron"]).status).toBe(0);
     const script = createApplyScript({
       installDirectory: install,
       archivePath: archive,
@@ -205,7 +205,7 @@ test.skipIf(process.platform !== "linux")(
 
 test("streams multi-chunk archives into sha256 verification and cleans up temp files on mismatch or stream error", async () => {
   const directory = temp();
-  const name = "paseo-bun-desktop-0.16.2-linux-x64-aot.tar.gz";
+  const name = "paseo-positron-0.16.2-linux-x64-aot.tar.gz";
   const chunks = [
     Buffer.alloc(128 * 1024, 0x41),
     Buffer.alloc(200 * 1024, 0x42),

@@ -104,7 +104,7 @@ function showWebConfirmDialog(input: ConfirmDialogInput): boolean {
 }
 
 function isBunDesktop(): boolean {
-  return Boolean((globalThis as { __PASEO_BUN_DESKTOP__?: boolean }).__PASEO_BUN_DESKTOP__);
+  return Boolean((globalThis as { __PASEO_POSITRON_DESKTOP__?: boolean }).__PASEO_POSITRON_DESKTOP__);
 }
 
 function showBunDesktopConfirmDialog(input: ConfirmDialogInput): Promise<boolean> | null {

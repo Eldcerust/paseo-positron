@@ -8,7 +8,7 @@ import { smokeDirectoryPlugin } from "./test-bun-plugin";
 
 assert.equal(process.platform, "win32");
 const dist = path.resolve(import.meta.dir, "../dist");
-const info = JSON.parse(readFileSync(path.join(dist, "paseo-bun/build-info.json"), "utf8"));
+const info = JSON.parse(readFileSync(path.join(dist, "paseo-positron/build-info.json"), "utf8"));
 assert.equal(info.mode, "native-aot");
 assert.equal(info.trim, true);
 const archive = path.join(dist, info.archive);
@@ -28,7 +28,7 @@ assert.equal(
   ]).status,
   0,
 );
-const binary = path.join(temporary, "paseo-bun/paseo-bun.exe");
+const binary = path.join(temporary, "paseo-positron/paseo-positron-cli.exe");
 const home = path.join(temporary, "home");
 const { mkdirSync } = await import("node:fs");
 mkdirSync(home);

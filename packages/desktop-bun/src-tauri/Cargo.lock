@@ -2455,7 +2455,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "paseo-bun-desktop"
+name = "paseo-positron"
 version = "0.23.3"
 dependencies = [
  "glib",

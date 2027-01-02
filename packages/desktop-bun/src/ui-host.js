@@ -221,7 +221,8 @@ export function createUiHost({
       return new Response(cachedIndex.body, INDEX_RESPONSE_INIT);
     }
     const html = await file.text();
-    const body = Buffer.from(html.replace(HEAD_CLOSE_RE, `${indexScript}</head>`), "utf8");
+    const branded = html.replace("<title>Paseo</title>", "<title>Paseo Positron</title>");
+    const body = Buffer.from(branded.replace(HEAD_CLOSE_RE, `${indexScript}</head>`), "utf8");
     cachedIndex = { mtimeMs: info.mtimeMs, size: info.size, body };
     return new Response(body, INDEX_RESPONSE_INIT);
   };
@@ -460,7 +461,7 @@ export function createUiHost({
   allowedOrigins.add(`http://127.0.0.1:${server.port}`);
   allowedOrigins.add(`http://localhost:${server.port}`);
   const hint = { listen: `127.0.0.1:${server.port}`, useTls: false, label: "Paseo Positron" };
-  indexScript = `<script>${MATCH_MEDIA_CACHE}window.__PASEO_INITIAL_DAEMON_CONNECTION__=${JSON.stringify(hint)};window.__PASEO_LOCAL_DAEMON_SERVER_ID__=${identity};window.__PASEO_BUN_DESKTOP__=true</script>`;
+  indexScript = `<script>${MATCH_MEDIA_CACHE}window.__PASEO_INITIAL_DAEMON_CONNECTION__=${JSON.stringify(hint)};window.__PASEO_LOCAL_DAEMON_SERVER_ID__=${identity};window.__PASEO_POSITRON_DESKTOP__=true</script>`;
   return {
     server,
     url: `http://127.0.0.1:${server.port}`,

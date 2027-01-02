@@ -179,7 +179,7 @@ export interface TerminalClipboard {
 function isBunDesktop(): boolean {
   return (
     typeof window !== "undefined" &&
-    Boolean((window as { __PASEO_BUN_DESKTOP__?: boolean }).__PASEO_BUN_DESKTOP__)
+    Boolean((window as { __PASEO_POSITRON_DESKTOP__?: boolean }).__PASEO_POSITRON_DESKTOP__)
   );
 }
 

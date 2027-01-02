@@ -9,31 +9,31 @@ trap 'rm -rf -- "$stage"' EXIT
 appdir="$stage/AppDir"
 mkdir -p "$appdir" "$(dirname "$output")"
 tar -xzf "$archive" -C "$appdir"
-bundle="$appdir/paseo-bun"
-test -x "$bundle/paseo-bun"
-test -x "$bundle/paseo-bun-desktop"
-cp "$bundle/share/applications/sh.paseo.bun.desktop" "$appdir/"
-cp "$bundle/share/icons/hicolor/256x256/apps/sh.paseo.bun.png" "$appdir/"
+bundle="$appdir/paseo-positron"
+test -x "$bundle/paseo-positron-cli"
+test -x "$bundle/paseo-positron"
+cp "$bundle/share/applications/sh.paseo.positron.desktop" "$appdir/"
+cp "$bundle/share/icons/hicolor/256x256/apps/sh.paseo.positron.png" "$appdir/"
 sha256sum "$archive" | cut -d ' ' -f 1 > "$appdir/bundle-id"
 cat > "$appdir/AppRun" <<'LAUNCHER'
 #!/bin/sh
 set -eu
 appdir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 id=$(cat "$appdir/bundle-id")
-store=${XDG_DATA_HOME:-"$HOME/.local/share"}/paseo-bun/appimage
+store=${XDG_DATA_HOME:-"$HOME/.local/share"}/paseo-positron/appimage
 bundle="$store/$id"
 # The daemon can outlive the window and needs its runtime after the mount disappears.
 if [ ! -d "$bundle" ]; then
   mkdir -p "$store"
   stage=$(mktemp -d "$store/.extract.XXXXXX")
   trap 'rm -rf -- "$stage"' EXIT
-  cp -a -- "$appdir/paseo-bun/." "$stage/"
+  cp -a -- "$appdir/paseo-positron/." "$stage/"
   mv -T -- "$stage" "$bundle" || test -d "$bundle"
   rm -rf -- "$stage"
   trap - EXIT
 fi
 export PASEO_APPIMAGE_PATH="${APPIMAGE:-}"
-exec "$bundle/paseo-bun-desktop" "$@"
+exec "$bundle/paseo-positron" "$@"
 LAUNCHER
 chmod +x "$appdir/AppRun"
 ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 "$tool" "$appdir" "$output"

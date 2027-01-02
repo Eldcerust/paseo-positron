@@ -3,9 +3,9 @@
 set -eu
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
-cp packages/desktop-bun/src-tauri/target/release/paseo-bun-desktop "$work/"
+cp packages/desktop-bun/src-tauri/target/release/paseo-positron "$work/"
 cd "$work"
-cat >paseo-bun <<'PY'
+cat >paseo-positron-cli <<'PY'
 #!/usr/bin/python3
 import http.server as h,json
 import os
@@ -22,14 +22,14 @@ s=h.HTTPServer(("127.0.0.1",0),Page)
 print(json.dumps(dict(type="paseo-ui-ready",url="http://127.0.0.1:%d/"%s.server_port)),flush=True)
 s.serve_forever()
 PY
-chmod +x paseo-bun
+chmod +x paseo-positron-cli
 cat >run <<'RUN'
 set -eu
 export HOME="$PWD/home-$1" GDK_BACKEND=x11
 mkdir -p "$HOME"; unset WAYLAND_DISPLAY WEBKIT_DISABLE_DMABUF_RENDERER
 unset WEBKIT_DISABLE_COMPOSITING_MODE EXPECTED_WEBKIT
 if [ "$1" = override ]; then export WEBKIT_DISABLE_COMPOSITING_MODE=0 EXPECTED_WEBKIT=0; fi
-./paseo-bun-desktop >"$1.log" 2>&1 &
+./paseo-positron >"$1.log" 2>&1 &
 pid=$!
 trap 'kill "$pid" 2>/dev/null || true' EXIT
 sleep 4

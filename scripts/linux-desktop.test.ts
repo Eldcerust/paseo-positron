@@ -17,10 +17,10 @@ test.skipIf(process.platform !== "linux")(
       mkdirSync(icons, { recursive: true });
       mkdirSync(commands);
       cpSync(
-        "packages/desktop-bun/linux/sh.paseo.bun.desktop",
-        path.join(desktop, "sh.paseo.bun.desktop"),
+        "packages/desktop-bun/linux/sh.paseo.positron.desktop",
+        path.join(desktop, "sh.paseo.positron.desktop"),
       );
-      cpSync("packages/desktop/assets/128x128@2x.png", path.join(icons, "sh.paseo.bun.png"));
+      cpSync("packages/desktop/assets/128x128@2x.png", path.join(icons, "sh.paseo.positron.png"));
       cpSync(
         "packages/desktop-bun/linux/install-desktop.sh",
         path.join(bundle, "install-desktop.sh"),
@@ -33,19 +33,20 @@ test.skipIf(process.platform !== "linux")(
         encoding: "utf8",
       });
       expect(result.status, result.stderr).toBe(0);
-      const entry = readFileSync(path.join(data, "applications/sh.paseo.bun.desktop"), "utf8");
-      expect(entry).toContain("Icon=sh.paseo.bun");
-      expect(entry).toContain("StartupWMClass=sh.paseo.bun");
+      const entry = readFileSync(path.join(data, "applications/sh.paseo.positron.desktop"), "utf8");
+      expect(entry).toContain("Icon=sh.paseo.positron");
+      expect(entry).toContain("StartupWMClass=sh.paseo.positron");
       expect(entry).toContain("%%");
       expect(entry).toContain('Exec="');
-      expect(readFileSync(path.join(data, "icons/hicolor/256x256/apps/sh.paseo.bun.png"))).toEqual(
-        readFileSync(path.join(icons, "sh.paseo.bun.png")),
+      expect(entry).toContain('/paseo-positron"');
+      expect(readFileSync(path.join(data, "icons/hicolor/256x256/apps/sh.paseo.positron.png"))).toEqual(
+        readFileSync(path.join(icons, "sh.paseo.positron.png")),
       );
       const config = JSON.parse(
         readFileSync("packages/desktop-bun/src-tauri/tauri.conf.json", "utf8"),
       );
       expect(config.app.enableGTKAppId).toBe(true);
-      expect(config.identifier).toBe("sh.paseo.bun");
+      expect(config.identifier).toBe("sh.paseo.positron");
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

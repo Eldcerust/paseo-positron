@@ -1,6 +1,6 @@
 # Windows x64 desktop build
 
-This repository contains the Paseo Bun source directly. It includes maci0/paseo through commit `e0165b33419ee66dbb808cdc32918e79e1f7ee4f` (0.22.4-bun.9). There is no packaging submodule to initialize.
+This repository contains the Paseo Positron source directly. It includes maci0/paseo through commit `e0165b33419ee66dbb808cdc32918e79e1f7ee4f` (0.22.4-bun.9). There is no packaging submodule to initialize.
 
 Use Windows x64 with Git, Node.js 24 and npm, Bun 1.5.0 with AOT support, stable Rust for MSVC, Visual Studio Build Tools with Desktop development with C++ and the Windows SDK, and WebView2. Use a short checkout path to avoid Windows path length issues.
 
@@ -13,7 +13,7 @@ bun run build:desktop:bun
 bun scripts/test-bun-windows.ts
 ```
 
-Launch `dist\paseo-bun\paseo-bun-desktop.exe` with its adjacent files. The portable archive is under `dist\`. Close the previous desktop instance before testing so the existing process does not handle the launch.
+Launch `dist\paseo-positron\paseo-positron.exe` with its adjacent files. The portable archive is under `dist\`. Close the previous desktop instance before testing so the existing process does not handle the launch.
 
 ## Check the timeline
 

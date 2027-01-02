@@ -36,7 +36,7 @@ function resolveDaemonRunnerEntry(): string {
       "packages/server/dist/scripts/supervisor-entrypoint.js",
     );
     if (!entry || !existsSync(entry))
-      throw new Error("Missing paseo-bun runtime; install the entire distribution directory.");
+      throw new Error("Missing paseo-positron-cli runtime; install the entire distribution directory.");
     return entry;
   }
   const serverExportPath = require.resolve("@getpaseo/server");

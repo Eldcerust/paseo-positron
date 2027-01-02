@@ -93,13 +93,13 @@ function toNumberOr(defaultValue: number, value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) ? value : defaultValue;
 }
 
-function isPaseoBunDesktop(): boolean {
+function isPaseoPositronDesktop(): boolean {
   if (!isWeb || typeof window === "undefined") return false;
-  return Reflect.get(window, "__PASEO_BUN_DESKTOP__") === true;
+  return Reflect.get(window, "__PASEO_POSITRON_DESKTOP__") === true;
 }
 
 export function shouldShowDesktopUpdateSection(): boolean {
-  return isWeb && (isElectronRuntime() || isPaseoBunDesktop());
+  return isWeb && (isElectronRuntime() || isPaseoPositronDesktop());
 }
 
 export function parseLocalDaemonVersionResult(raw: unknown): LocalDaemonVersionResult {
@@ -166,7 +166,7 @@ export async function checkDesktopAppUpdate({
   releaseChannel: DesktopReleaseChannel;
   intent: DesktopAppUpdateCheckIntent;
 }): Promise<DesktopAppUpdateCheckResult> {
-  if (isPaseoBunDesktop()) return readBunUpdate();
+  if (isPaseoPositronDesktop()) return readBunUpdate();
   const result = await invokeDesktopCommand<unknown>("check_app_update", {
     releaseChannel,
     intent,
@@ -225,7 +225,7 @@ export async function installDesktopAppUpdate({
 }: {
   releaseChannel: DesktopReleaseChannel;
 }): Promise<DesktopAppUpdateInstallResult> {
-  if (isPaseoBunDesktop()) {
+  if (isPaseoPositronDesktop()) {
     const response = await fetch("/__paseo_ui/update", { method: "POST" });
     const body: unknown = await response.json();
     if (!response.ok || !isRecord(body) || body.installed !== true) {

@@ -5,8 +5,8 @@ import { open, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-const RELEASES = "https://api.github.com/repos/maci0/paseo-bun/releases?per_page=20";
-const TAG_PREFIX = "bun-aot-v";
+const RELEASES = "https://api.github.com/repos/Eldcerust/paseo-positron/releases?per_page=20";
+const TAG_PREFIX = "positron-";
 
 export function compareVersions(left, right) {
   const parse = (value) =>
@@ -25,7 +25,7 @@ export function compareVersions(left, right) {
 }
 
 export function desktopAssetName(version, platform, arch) {
-  return `paseo-bun-desktop-${version}-${platform}-${arch}-aot.tar.gz`;
+  return `paseo-positron-${version}-${platform}-${arch}-aot.tar.gz`;
 }
 
 // A release counts only when it is a full release with both the archive and
@@ -39,7 +39,7 @@ export function selectRelease(releases, { currentVersion, platform, arch, appIma
     const version = release.tag_name.slice(TAG_PREFIX.length);
     if (compareVersions(version, currentVersion) <= 0) continue;
     const name = appImagePath
-      ? `Paseo-Bun-${version}-x86_64.AppImage`
+      ? `Paseo-Positron-${version}-x86_64.AppImage`
       : desktopAssetName(version, platform, arch);
     const archive = (release.assets ?? []).find((asset) => asset.name === name);
     const checksum = (release.assets ?? []).find((asset) => asset.name === `${name}.sha256`);
@@ -132,7 +132,7 @@ function shellQuote(value) {
 // The running desktop executable cannot replace itself. This script waits for
 // that process, extracts the verified archive, and swaps the install directory.
 export function createApplyScript({ installDirectory, archivePath, restart = false }) {
-  const directory = mkdtempSync(path.join(path.dirname(installDirectory), ".paseo-bun-update-"));
+  const directory = mkdtempSync(path.join(path.dirname(installDirectory), ".paseo-positron-update-"));
   const scriptPath = path.join(directory, "apply.sh");
   const script = `#!/bin/sh
 set -eu
@@ -146,11 +146,11 @@ wait_for_exit() {
   done
 }
 tar -xzf ${shellQuote(archivePath)} -C "$workdir"
-test -d "$workdir/paseo-bun"
+test -d "$workdir/paseo-positron"
 ${
   restart
-    ? `test -x "$workdir/paseo-bun/paseo-bun"
-test -x "$workdir/paseo-bun/paseo-bun-desktop"
+    ? `test -x "$workdir/paseo-positron/paseo-positron-cli"
+test -x "$workdir/paseo-positron/paseo-positron"
 # Give the UI time to receive the install response before its window exits.
 sleep 1
 kill -TERM "$parent"`
@@ -160,21 +160,21 @@ wait_for_exit "$parent"
 ${
   restart
     ? `wait_for_exit "$2"
-if ! "$install_dir/paseo-bun" daemon stop --keep-terminals --timeout 30; then
-  exec "$install_dir/paseo-bun-desktop"
+if ! "$install_dir/paseo-positron-cli" daemon stop --keep-terminals --timeout 30; then
+  exec "$install_dir/paseo-positron"
 fi`
     : ""
 }
 backup="$workdir/previous"
 mv "$install_dir" "$backup"
-if ! mv "$workdir/paseo-bun" "$install_dir"; then
+if ! mv "$workdir/paseo-positron" "$install_dir"; then
   mv "$backup" "$install_dir"
-  ${restart ? 'exec "$install_dir/paseo-bun-desktop"' : "exit 1"}
+  ${restart ? 'exec "$install_dir/paseo-positron"' : "exit 1"}
 fi
 rm -f ${shellQuote(archivePath)}
 rmdir "$(dirname ${shellQuote(archivePath)})" 2>/dev/null || true
 rm -rf "$workdir"
-${restart ? 'exec "$install_dir/paseo-bun-desktop"' : ""}
+${restart ? 'exec "$install_dir/paseo-positron"' : ""}
 `;
   writeFileSync(scriptPath, script, { mode: 0o755 });
   chmodSync(scriptPath, 0o755);
@@ -202,7 +202,7 @@ export function createUpdater({
   return {
     async check() {
       const response = await fetchImpl(RELEASES, {
-        headers: { accept: "application/vnd.github+json", "user-agent": "paseo-bun" },
+        headers: { accept: "application/vnd.github+json", "user-agent": "paseo-positron" },
       });
       if (!response.ok) throw new Error("Could not read Paseo Positron releases");
       const update = selectRelease(await response.json(), {
@@ -217,8 +217,8 @@ export function createUpdater({
       const target = appImagePath ? realpathSync(appImagePath) : null;
       const directory = mkdtempSync(
         target
-          ? path.join(path.dirname(target), ".paseo-bun-update-")
-          : path.join(tmpdir(), "paseo-bun-download-"),
+          ? path.join(path.dirname(target), ".paseo-positron-update-")
+          : path.join(tmpdir(), "paseo-positron-download-"),
       );
       try {
         const archivePath = await downloadVerifiedArchive(update, { fetchImpl, directory });

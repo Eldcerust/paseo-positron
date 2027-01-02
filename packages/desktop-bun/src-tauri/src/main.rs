@@ -229,7 +229,7 @@ fn main() {
         } else {
             desktop_log::record("renderer FTL externally configured");
         }
-        glib::set_prgname(Some("sh.paseo.bun"));
+        glib::set_prgname(Some("sh.paseo.positron"));
         glib::set_application_name("Paseo Positron");
     }
     let child: Arc<Mutex<Option<Child>>> = Arc::new(Mutex::new(None));
@@ -252,7 +252,7 @@ fn main() {
                 #[cfg(target_os = "macos")]
                 let engine_directory = engine_directory.join("../Resources/runtime");
                 let engine =
-                    engine_directory.join(format!("paseo-bun{}", std::env::consts::EXE_SUFFIX));
+                    engine_directory.join(format!("paseo-positron-cli{}", std::env::consts::EXE_SUFFIX));
                 let mut command = Command::new(engine);
                 command
                     .arg("ui-host")
