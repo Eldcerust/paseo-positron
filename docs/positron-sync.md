@@ -53,3 +53,9 @@ Preserve Android IME visibility updates in MainActivity and the iOS-only empty a
 ### macOS runtime upgrades (PORT-120)
 
 Keep the relative runtime/paseo-bun link to paseo-positron-cli before signing. Older daemons spawn their original executable path after an upgrade. Run `python3 scripts/test-macos-runtime-upgrade.py OLD.app NEW.app` with a pre-rename app. A warm terminal worker can hide a missing path, so test both cold and warm upgrades.
+
+### Refined Chat and Better Paseo (PORT-121)
+
+When both plugins are enabled, check which transformer claims a row before investigating bundle loading. The host accepts the first defined result, including an empty list that hides the row. Better Paseo can therefore hide or replace rows before Refined Chat sees them.
+
+On hosts that use Refined Chat for messages and Better Paseo for Tasks, turn off **Better Paseo → General → Enable Better Paseo chat**. This setting applies to every client of that host. Keep both plugins enabled. After an upstream sync, check existing and new conversations, tool cards and the Tasks command. Verify each workspace host separately.
