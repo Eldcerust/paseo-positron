@@ -84,3 +84,28 @@ pub(crate) fn cache(
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| e.to_string())
 }
+
+// These are candidates for the host's hash negotiation only. The catalog and
+// client approval policy still decide which code may be installed.
+pub(crate) fn with_tools_clients(mut cached: Vec<Bundle>) -> Vec<Bundle> {
+    for (id, source) in [
+        ("pill-hub", include_str!("../../tools-clients/pill-hub.js")),
+        (
+            "shell-yeah",
+            include_str!("../../tools-clients/shell-yeah.js"),
+        ),
+        (
+            "workspace-links-fork",
+            include_str!("../../tools-clients/workspace-links-fork.js"),
+        ),
+    ] {
+        if !cached.iter().any(|entry| entry.id == id) {
+            cached.push(Bundle {
+                id: id.into(),
+                client_bundle_hash: hex::encode(Sha256::digest(source.as_bytes())),
+                client_bundle: source.into(),
+            });
+        }
+    }
+    cached
+}

@@ -72,3 +72,17 @@ fn unchanged_disk_sync_has_no_write_syscalls() {
     std::fs::remove_file(path).unwrap();
     assert_eq!(delta, 0);
 }
+
+#[test]
+fn packaged_tools_fill_only_missing_entries() {
+    let cold = with_tools_clients(Vec::new());
+    assert_eq!(cold.len(), 3);
+    assert!(cold.iter().all(Bundle::valid));
+    for id in ["pill-hub", "shell-yeah", "workspace-links-fork"] {
+        let mut updated = make();
+        updated.id = id.into();
+        let warm = with_tools_clients(vec![updated]);
+        assert_eq!(warm.len(), 3);
+        assert_eq!(warm.iter().find(|b| b.id == id).unwrap().client_bundle, "abc");
+    }
+}
