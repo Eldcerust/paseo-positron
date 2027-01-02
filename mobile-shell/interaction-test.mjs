@@ -30,14 +30,14 @@ try {
    await touch('touchstart',6);await page.waitForTimeout(510);await touch('touchend',6);
    assert.deepEqual(await page.evaluate(()=>links),Array(2).fill(['copy_link_url',url,true]));
  }
- for (const [height,top] of [[515,329],[515,0],[844,0]]) {
+ for (const [height,top,expectedTop=top] of [[515,329],[515,-243,0],[515,574,329],[515,0],[844,0]]) {
  const rect=await page.evaluate(async ([height,top])=>{
  Object.defineProperties(visualViewport,{height:{value:height,configurable:true},pageTop:{value:top,configurable:true}});
  visualViewport.dispatchEvent(new Event('resize'));
  await new Promise(requestAnimationFrame);
  const r=document.body.getBoundingClientRect();return [r.height,r.top];
  },[height,top]);
- assert.deepEqual(rect,[height,top]);
+ assert.deepEqual(rect,[height,expectedTop]);
  const mutations=await page.evaluate(async ()=>{
    let seen=0;
    const observer=new MutationObserver(records=>{seen+=records.length});

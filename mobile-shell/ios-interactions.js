@@ -27,7 +27,8 @@
     }
     // Read both values before writing styles. WebKit can emit intermediate
     // resize/scroll pairs as it pans a focused inline field above the keyboard.
-    const top = viewport.pageTop;
+    // The fixed app shell cannot pan beyond the layout viewport during bounce.
+    const top = Math.max(0, Math.min(viewport.pageTop, innerHeight - height));
     root.style.setProperty('--paseo-height', height + 'px');
     root.style.setProperty('--paseo-top', top + 'px');
     root.toggleAttribute('data-paseo-keyboard',true);
