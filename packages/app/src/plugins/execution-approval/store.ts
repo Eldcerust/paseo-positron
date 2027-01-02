@@ -78,7 +78,13 @@ export class PluginExecutionApprovals {
   private bypassWriteGeneration = 0;
   private bypassPersistDirty = false;
 
-  constructor(private readonly storage: PluginExecutionApprovalStorage) {}
+  private readonly deferred = new Map<string, string>();
+  private readonly review = new Set<string>();
+
+  constructor(
+    private readonly storage: PluginExecutionApprovalStorage,
+    private readonly mobile = false,
+  ) {}
 
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener);
@@ -222,7 +228,12 @@ export class PluginExecutionApprovals {
     );
     for (const { id: pluginId, clientBundleHash } of plugins) {
       const verdict = this.admitCode(serverId, pluginId, clientBundleHash);
-      if (verdict === "approved" || verdict === "declined") {
+      const key = pluginKey(serverId, pluginId);
+      if (
+        this.deferred.get(key) === clientBundleHash ||
+        verdict === "approved" ||
+        (verdict === "declined" && !this.review.has(key))
+      ) {
         changed = this.prunePrompt(serverId, pluginId) || changed;
       } else {
         const reason = verdict === "changed" ? "changed" : "first_run";
@@ -255,13 +266,24 @@ export class PluginExecutionApprovals {
   }
 
   /**
-   * Declines every remaining queued prompt and empties the queue so dismissing the
+   * Postpones remaining prompts on mobile and declines them elsewhere so dismissing the
    * modal or bottom sheet always closes cleanly on every platform.
    */
   dismissQueue(): void {
     if (this.queue.length === 0) return;
     const remaining = this.queue.splice(0);
     this.completedInBatch = 0;
+    if (this.mobile) {
+      // Publishing immediately reconciles the catalog again. Postpone only this
+      // exact code for this launch, leaving previous decisions untouched.
+      for (const item of remaining) {
+        const key = pluginKey(item.serverId, item.pluginId);
+        this.deferred.set(key, item.clientBundleHash);
+        this.review.delete(key);
+      }
+      this.publish();
+      return;
+    }
     for (const item of remaining) {
       this.recordApproval(item.serverId, item.pluginId, "declined");
     }
@@ -355,6 +377,25 @@ export class PluginExecutionApprovals {
         return false;
       }),
     ]);
+    if (this.mobile && !loadedBypass) {
+      // Earlier mobile builds stored identical declines for X and explicit blocks.
+      // Offer the original review once for a whole blocked Tools group. Never
+      // remove a denial or admit code without a new affirmative decision.
+      const marker = "@paseo:mobile-tools-review-v1";
+      const tools = ["pill-hub", "shell-yeah", "workspace-links-fork"];
+      try {
+        if ((await this.storage.getItem(marker)) === null) {
+          await this.storage.setItem(marker, "1");
+          for (const [host, entries] of Object.entries(loaded)) {
+            if (tools.every((id) => entries[id] === "declined")) {
+              for (const id of tools) this.review.add(pluginKey(host, id));
+            }
+          }
+        }
+      } catch (error) {
+        console.warn("[Plugins] Could not schedule mobile Tools review", error);
+      }
+    }
     for (const [serverId, entries] of Object.entries(loaded)) {
       if (this.preHydrationClearedHosts.has(serverId)) continue;
       for (const [pluginId, approval] of Object.entries(entries)) {
@@ -390,6 +431,8 @@ export class PluginExecutionApprovals {
     pluginId: string,
     approval: StoredPluginExecutionApproval,
   ): void {
+    this.review.delete(pluginKey(serverId, pluginId));
+    this.deferred.delete(pluginKey(serverId, pluginId));
     if (!this.hydrated) {
       this.preHydrationOverrides.add(pluginKey(serverId, pluginId));
     }
@@ -410,6 +453,8 @@ export class PluginExecutionApprovals {
   }
 
   private removeApproval(serverId: string, pluginId: string): boolean {
+    this.review.delete(pluginKey(serverId, pluginId));
+    this.deferred.delete(pluginKey(serverId, pluginId));
     if (!this.hydrated) {
       this.preHydrationOverrides.add(pluginKey(serverId, pluginId));
     }

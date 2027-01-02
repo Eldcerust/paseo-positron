@@ -663,3 +663,44 @@ describe("PluginExecutionApprovals bound to plugin code", () => {
     });
   });
 });
+
+describe("mobile review", () => {
+  const tools = codes("pill-hub", "shell-yeah", "workspace-links-fork");
+  it("defers unseen code through reconnect and asks on next launch", async () => {
+    const storage = new MemoryStorage();
+    const current = new PluginExecutionApprovals(storage, true);
+    await current.load();
+    current.reconcileHostPlugins("a", tools);
+    current.answer(current.getQueueState().current!.id, "declined");
+    current.dismissQueue();
+    current.reconcileHostPlugins("a", tools);
+    expect(current.getQueueState().pendingCount).toBe(0);
+    expect(current.getDecision("a", "shell-yeah")).toBeNull();
+    await current.flushPersistence();
+    const next = new PluginExecutionApprovals(storage, true);
+    await next.load();
+    next.reconcileHostPlugins("a", tools);
+    expect(next.getQueueState().pendingCount).toBe(2);
+    expect(next.getDecision("a", "pill-hub")).toBe("declined");
+  });
+  it("offers one review for a legacy group without admitting blocked code", async () => {
+    const storage = storageWith({
+      a: { "pill-hub": "declined", "shell-yeah": "declined", "workspace-links-fork": "declined" },
+      b: { "pill-hub": "declined" },
+    });
+    const current = new PluginExecutionApprovals(storage, true);
+    await current.load();
+    current.reconcileHostPlugins("a", tools);
+    current.reconcileHostPlugins("b", codes("pill-hub"));
+    expect(current.getQueueState().pendingCount).toBe(3);
+    expect(current.admitCode("a", "pill-hub", codeOf("pill-hub"))).toBe("declined");
+    current.answer(current.getQueueState().current!.id, "declined");
+    current.reconcileHostPlugins("a", tools);
+    expect(current.getQueueState().pendingCount).toBe(2);
+    current.dismissQueue();
+    const next = new PluginExecutionApprovals(storage, true);
+    await next.load();
+    next.reconcileHostPlugins("a", tools);
+    expect(next.getQueueState().pendingCount).toBe(0);
+  });
+});

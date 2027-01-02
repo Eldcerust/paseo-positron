@@ -1,4 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { mobileBridge } from "@/utils/ios-bridge";
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 import type { PluginExecutionDecision } from "./storage";
 import {
@@ -18,7 +19,10 @@ export type {
 };
 export { PluginExecutionApprovals };
 
-export const pluginExecutionApprovals = new PluginExecutionApprovals(AsyncStorage);
+export const pluginExecutionApprovals = new PluginExecutionApprovals(
+  AsyncStorage,
+  Boolean(mobileBridge),
+);
 
 export function usePluginExecutionApprovalQueue(): PluginExecutionApprovalQueueState {
   return useSyncExternalStore(
