@@ -1,0 +1,6 @@
+{"mode":"before","path":"small","size":90,"bytes":90,"outputLength":90,"peakRSSKiB":72448}
+{"mode":"after","path":"small","size":90,"bytes":90,"outputLength":90,"peakRSSKiB":72512}
+{"mode":"before","path":"large","size":104857600,"bytes":104857600,"outputLength":29696,"peakRSSKiB":297008}
+{"mode":"after","path":"large","size":104857600,"bytes":32768,"outputLength":29696,"peakRSSKiB":72480}
+{"mode":"before","path":"single","size":104857600,"bytes":104857600,"outputLength":104857600,"peakRSSKiB":293456}
+{"mode":"after","path":"single","size":104857600,"bytes":65536,"outputLength":65567,"peakRSSKiB":72864}

@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { readFile } from "node:fs/promises";
+import { readDaemonLogTail } from "./daemon-log-tail.js";
 import { setTimeout as delay } from "node:timers/promises";
 import {
   getPidLockInfo,
@@ -320,10 +320,10 @@ export async function startDaemonInstance(input: {
       }
       if (exit) {
         const logPath = await daemonLogPath(input.home);
-        const log = await readFile(logPath, "utf8").catch(() => "");
+        const log = await readDaemonLogTail(logPath).catch(() => "");
         throw new DaemonInstanceError(
           "DAEMON_START_FAILED",
-          `Daemon failed to start (${exit.error?.message ?? `exit ${exit.code}`}). Logs: ${logPath}\n${log.split("\n").slice(-30).join("\n")}`,
+          `Daemon failed to start (${exit.error?.message ?? `exit ${exit.code}`}). Logs: ${logPath}\n${log}`,
         );
       }
       if (instance?.listen) {

@@ -7,7 +7,12 @@ import { join } from "node:path";
 import timersPromises from "node:timers/promises";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { readDaemonInstance, startDaemonInstance, stopDaemonInstance } from "./daemon-instance.js";
+import {
+  daemonLogPath,
+  readDaemonInstance,
+  startDaemonInstance,
+  stopDaemonInstance,
+} from "./daemon-instance.js";
 import { acquirePidLock, getPidLockInfo, isLocked, type PidLockInfo } from "./pid-lock.js";
 import { publishWorkerOwnerEndpoint } from "./worker-owner-endpoint.js";
 
@@ -247,7 +252,12 @@ describe("background daemon working directory", () => {
         mode: "managed",
         timeoutMs: 10_000,
       }),
-    ).rejects.toMatchObject({ code: "DAEMON_START_FAILED" });
+    ).rejects.toMatchObject({
+      code: "DAEMON_START_FAILED",
+      message: expect.stringContaining(
+        `Daemon failed to start (exit 0). Logs: ${await daemonLogPath(paseoHome)}`,
+      ),
+    });
 
     const daemonCwd = await readFile(reportPath, "utf8");
     expect(daemonCwd).not.toBe(realpathSync.native(callerCwd));
