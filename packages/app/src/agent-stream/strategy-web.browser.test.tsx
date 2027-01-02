@@ -1,6 +1,6 @@
 import React, { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_CONTENT_MAX_WIDTH } from "@/styles/theme";
 import type { StreamItem } from "@/types/stream";
 import type { DisclosureTriggerEdge, StreamRenderInput, StreamViewportHandle } from "./strategy";
@@ -120,8 +120,9 @@ afterEach(() => {
 
 type OlderHistoryInput = Pick<
   StreamRenderInput,
-  "onNearHistoryStart" | "hasOlderHistory" | "olderHistoryProgressKey"
->;
+  "onNearHistoryStart" | "hasOlderHistory" | "olderHistoryProgressKey" | "isLocalHistoryReveal"
+> &
+  Partial<Pick<StreamRenderInput, "isLoadingOlderHistory">>;
 
 interface MountTimelineOptions {
   pendingHistory?: boolean;
@@ -465,6 +466,111 @@ describe("web bottom overlay clearance", () => {
 });
 
 describe("web history start", () => {
+  it.each([true, false])(
+    "fills the gap above a short reply from local history during sync (compact: %s)",
+    async (isMobileBreakpoint) => {
+      const reveal = vi.fn(async () => true);
+      const timeline = mountTimeline([assistantRow(20)], {
+        pendingHistory: true,
+        isMobileBreakpoint,
+        viewportHeight: 480,
+        olderHistory: {
+          hasOlderHistory: true,
+          isLocalHistoryReveal: true,
+          isLoadingOlderHistory: true,
+          olderHistoryProgressKey: "local:20",
+          onNearHistoryStart: reveal,
+        },
+      });
+      await timeline.settle();
+      expect(reveal).toHaveBeenCalledTimes(1);
+      const older = Array.from({ length: 20 }, (_, i) => row(i));
+      timeline.render(
+        { historyMounted: [...older, assistantRow(20)] },
+        {
+          isLocalHistoryReveal: false,
+          isLoadingOlderHistory: false,
+          olderHistoryProgressKey: "remote:0",
+        },
+      );
+      await timeline.settle(6);
+      expect(timeline.rowTop("message-9")).toBeLessThanOrEqual(0);
+      expect(timeline.rowBottom("message-19")).toBe(timeline.rowTop("assistant-20"));
+      expect(timeline.distanceFromEnd()).toBeLessThanOrEqual(1);
+      expect(reveal).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("waits for sync before filling an actual gap from the host", async () => {
+    const load = vi.fn(async () => true);
+    const timeline = mountTimeline([assistantRow(20)], {
+      pendingHistory: true,
+      viewportHeight: 480,
+      olderHistory: {
+        hasOlderHistory: true,
+        isLocalHistoryReveal: false,
+        olderHistoryProgressKey: "remote:20",
+        onNearHistoryStart: load,
+      },
+    });
+    await timeline.settle();
+    expect(load).not.toHaveBeenCalled();
+    timeline.render({}, { isAuthoritativeHistoryReady: true });
+    await timeline.settle();
+    expect(load).toHaveBeenCalledTimes(1);
+    timeline.render(
+      { historyMounted: [row(19, 500), assistantRow(20)] },
+      { olderHistoryProgressKey: "remote:19" },
+    );
+    await timeline.settle(6);
+    expect(timeline.rowTop("message-19")).toBeLessThanOrEqual(0);
+    expect(timeline.rowBottom("message-19")).toBe(timeline.rowTop("assistant-20"));
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it("prepares cached rows above a just-filled viewport before the first scroll", async () => {
+    const reveal = vi.fn(async () => true);
+    const timeline = mountTimeline([pluginRow(20, 1500)], {
+      viewportHeight: 480,
+      olderHistory: {
+        hasOlderHistory: true,
+        isLocalHistoryReveal: true,
+        olderHistoryProgressKey: "local:20",
+        onNearHistoryStart: reveal,
+      },
+    });
+    await timeline.settle();
+    expect(reveal).not.toHaveBeenCalled();
+    timeline.render({ historyMounted: [pluginRow(20, 560)] });
+    await timeline.settle();
+    expect(reveal).toHaveBeenCalledTimes(1);
+    timeline.render(
+      { historyMounted: [row(19, 100), pluginRow(20, 560)] },
+      { isLocalHistoryReveal: false, olderHistoryProgressKey: "remote:0" },
+    );
+    await timeline.settle(6);
+    expect(timeline.rowBottom("message-19")).toBe(timeline.rowTop("plugin-20"));
+    expect(timeline.distanceFromEnd()).toBeLessThanOrEqual(1);
+    expect(reveal).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps older virtual rows covering the viewport when plugin cards shrink without scrolling", async () => {
+    const historyVirtualized = Array.from({ length: 150 }, (_, i) =>
+      pluginRow(i, i % 3 === 0 ? null : 20),
+    );
+    const timeline = mountTimeline([pluginRow(150, 1800)], {
+      historyVirtualized,
+      viewportHeight: 600,
+      isMobileBreakpoint: false,
+    });
+    await timeline.settle();
+    timeline.render({ historyMounted: [pluginRow(150, 40)] });
+    await timeline.settle(8);
+    expect(timeline.distanceFromEnd()).toBeLessThanOrEqual(1);
+    expect(timeline.rowBottom("plugin-149")).toBe(timeline.rowTop("plugin-150"));
+    expect(timeline.rowTop("plugin-109")).toBeLessThanOrEqual(0);
+  });
+
   it("loads older history when an upward wheel lands at the start after the reader stopped following", async () => {
     let olderHistoryLoads = 0;
     const history = [1, 2, 3, 4, 5, 6].map((index) => row(index));

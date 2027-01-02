@@ -816,15 +816,19 @@ function WebStreamViewport(props: StreamRenderInput & { isMobileBreakpoint: bool
     }
     const bottomAnchorSettled =
       !followOutputRef.current || isScrollContainerNearBottom(scrollContainer);
+    // While following the latest reply, fill one extra screen from already
+    // loaded history. Stop at the remote boundary or when the reader moves.
+    const localBuffer =
+      isLocalHistoryReveal && followOutputRef.current ? scrollContainer.clientHeight : 0;
     const isUnderfilled =
       (rowsHostRef.current?.getBoundingClientRect().height ?? 0) +
         (auxiliaryRef.current?.getBoundingClientRect().height ?? 0) <
-      scrollContainer.clientHeight;
+      scrollContainer.clientHeight + localBuffer;
     return {
-      distanceFromHistoryStart: scrollContainer.scrollTop,
+      distanceFromHistoryStart: Math.max(0, scrollContainer.scrollTop - localBuffer),
       isUnderfilled,
       hasOlderHistory,
-      isLoadingOlderHistory,
+      isLoadingOlderHistory: isLoadingOlderHistory && !isLocalHistoryReveal,
       isLocalHistoryReveal,
       canAutoLoadOlder: canAutoLoadOlderHistory,
       // An explicit jump owns the landing position. Revealing another local
@@ -833,7 +837,7 @@ function WebStreamViewport(props: StreamRenderInput & { isMobileBreakpoint: bool
       // still wait for rAF before auto-fetching older pages on underfilled views.
       isReady:
         (historyStartReadyRef.current || !isUnderfilled) &&
-        isAuthoritativeHistoryReady &&
+        (isLocalHistoryReveal || isAuthoritativeHistoryReady) &&
         bottomAnchorSettled &&
         !isJumpSettling(),
       progressKey: olderHistoryProgressKey,
