@@ -723,6 +723,33 @@ describe("skills controller", () => {
     await expect(harness.controller.status()).resolves.toMatchObject({ selection: previous });
   });
 
+  it.skipIf(process.platform === "win32")(
+    "keeps both file modes when a recreated file has identical bytes",
+    async () => {
+      const previous: SkillSelection = { mode: "custom", skills: ["paseo", "paseo-loop"] };
+      const next: SkillSelection = { mode: "custom", skills: ["paseo"] };
+      await harness.controller.save(previous);
+      const root = harness.targets.agentsDir;
+      const dir = path.join(root, "paseo-loop");
+      const file = path.join(dir, "SKILL.md");
+      const bytes = await readFile(file);
+      await chmod(file, 0o751);
+      const transaction = await beginSkillsTransaction(harness.targets, previous, next, [
+        { kind: "delete", name: "paseo-loop" },
+      ]);
+      await mkdir(dir);
+      await writeFile(file, bytes);
+      await chmod(file, 0o600);
+      await transaction.rollback();
+      const recovered = (await readdir(root)).find((name) =>
+        name.startsWith(".paseo-skills-recovered-"),
+      );
+      expect(recovered).toBeDefined();
+      expect((await lstat(file)).mode & 0o777).toBe(0o600);
+      expect((await lstat(path.join(root, recovered!, "SKILL.md"))).mode & 0o777).toBe(0o751);
+    },
+  );
+
   it("quarantines a staged directory when an external file takes its live path", async () => {
     const previous: SkillSelection = {
       mode: "custom",
