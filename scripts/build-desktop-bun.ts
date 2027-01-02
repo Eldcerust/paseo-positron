@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, readFileSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
+import { symlinkSync, cpSync, existsSync, readFileSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -70,6 +70,9 @@ if (process.platform === "darwin") {
     recursive: true,
     verbatimSymlinks: true,
   });
+  // PORT-120: a daemon that survives an app swap still spawns process.execPath
+  // at the old location. Keep this relative alias inside the signed runtime.
+  symlinkSync("paseo-positron-cli", path.join(contents, "Resources/runtime/paseo-bun"));
   mkdirSync(path.join(contents, "MacOS"));
   cpSync(path.join(output, "paseo-positron"), path.join(contents, "MacOS/paseo-positron"));
   writeFileSync(

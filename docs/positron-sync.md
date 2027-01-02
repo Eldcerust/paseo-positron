@@ -49,3 +49,7 @@ For each future fork fix or optimization, update this file in the same change. I
 ### Mobile keyboard and performance checks after upstream merges
 
 Preserve Android IME visibility updates in MainActivity and the iOS-only empty attribute selector in ios-interactions.js. With the keyboard open, tap Tools and verify the original Pill Hub opens at full height after dismissal on both platforms. Check inline answers and composer focus independently. Compare [keyboard, row and workspace traces](performance/build27/README.md) before closing PORT-110, PORT-111 or PORT-113.
+
+### macOS runtime upgrades (PORT-120)
+
+Keep the relative runtime/paseo-bun link to paseo-positron-cli before signing. Older daemons spawn their original executable path after an upgrade. Run `python3 scripts/test-macos-runtime-upgrade.py OLD.app NEW.app` with a pre-rename app. A warm terminal worker can hide a missing path, so test both cold and warm upgrades.
