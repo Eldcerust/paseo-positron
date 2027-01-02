@@ -2,7 +2,7 @@
 id: PORT-110
 title: Fix mobile typing stalls and jumping black bottom edge
 status: In Progress
-updated_date: '2027-01-02T09:56:19Z'
+updated_date: '2027-01-02T10:03:40Z'
 assignee: []
 created_date: '2027-01-02T09:08:48Z'
 labels: [mobile, performance]
@@ -44,4 +44,6 @@ Reproduce by typing into an inline free-text answer during an active turn. Compa
 
 <!-- SECTION:NOTES:BEGIN -->
 Batched iOS window and visual viewport resize and scroll handling on the same animation frame. Read height and pageTop before writing body geometry. The mobile interaction test simulates 300 notifications in a burst and verifies a single geometry read and the final position. Chromium passed. Still need WKWebView traces for the inline field and composer, including key-to-paint latency and any gap that persists across frames. Android inset handling is unchanged.
+
+Build 25 candidate. The iOS simulator and Android emulator both displayed the full typed answer in a synthetic inline question with the keyboard open. The iOS composer partly overlapped the keyboard. No large black gap appeared in the captured frames. Key latency and transient gaps remain unmeasured.
 <!-- SECTION:NOTES:END -->

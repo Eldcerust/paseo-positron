@@ -2,7 +2,7 @@
 id: PORT-111
 title: Reduce repeated message rendering during mobile chat scrolling
 status: In Progress
-updated_date: '2027-01-02T09:56:19Z'
+updated_date: '2027-01-02T10:03:40Z'
 assignee: []
 created_date: '2027-01-02T09:08:48Z'
 labels: [mobile, performance]
@@ -38,4 +38,6 @@ Start in `packages/app/src/agent-stream/strategy-web.tsx`. Compare the virtual h
 
 <!-- SECTION:NOTES:BEGIN -->
 Stabilized TanStack Virtual 3.13.21 getItemKey while virtual history is unchanged. A Node microbenchmark over 10,000 unchanged rows and 100 setOptions/getTotalSize cycles after warmup counted 1,000,000 extra estimates with a new callback per cycle and zero with a stable callback. This measures estimation work only. Added an unchanged-history regression check. 20 strategy unit tests and 34 browser tests passed. Still need device frame, mount and memory traces on repeated scroll passes.
+
+Build 25 candidate. On the Android emulator, two opposite swipes in a 65-turn synthetic chat produced 34 frames, all marked janky by gfxinfo (median 73 ms, p95 129 ms). This small sample includes emulator overhead. Profile React commits and WebView rendering on hardware before closing.
 <!-- SECTION:NOTES:END -->

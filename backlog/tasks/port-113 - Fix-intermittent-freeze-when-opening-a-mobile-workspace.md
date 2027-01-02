@@ -2,7 +2,7 @@
 id: PORT-113
 title: Fix intermittent freeze when opening a mobile workspace
 status: In Progress
-updated_date: '2027-01-02T09:56:19Z'
+updated_date: '2027-01-02T10:03:40Z'
 assignee: []
 created_date: '2027-01-02T09:11:50Z'
 labels: [mobile, performance]
@@ -35,4 +35,6 @@ Tapping a workspace sometimes freezes the app for 3–5 seconds before its messa
 
 <!-- SECTION:NOTES:BEGIN -->
 For a workspace without saved layout, prefetch now selects the earliest eligible agent in one pass with the same ID tie-break. Previously it built the full visibility result, sorted all candidates and copied the set to select one ID. Saved-layout navigation is unchanged. 33 agent visibility tests and 12 switch-cover browser tests passed. Compare workspace.switch.press, first_commit_rows, list_ready and cover_off against message fetch timings on devices. No evidence yet that selection alone accounts for the reported 3–5 seconds.
+
+Build 25 candidate. On the Android emulator, switching from verify23 to history showed a loading spinner at the first capture around one second after selection. The 65-turn synthetic chat then loaded. This confirms navigation but does not bound time to messages or rule out stalls.
 <!-- SECTION:NOTES:END -->
