@@ -96,7 +96,7 @@ export function MobilePanelOverlay({
       >
         {/* Native gates pointer interactivity here from UI-thread motionTarget while offscreen
             layout (`left: -width` / `right: -width` clipped by `overflow: "hidden"`) hides closed
-            overlays without NativeAnimated opacity. Web hides closed overlays via `display: none`
+            overlays without NativeAnimated opacity. The web driver hides closed overlays
             so offscreen DOM controls cannot take focus or pointer events. */}
         <Animated.View style={[fillStyle, isWeb ? motionStyles.overlay : overlayAnimatedStyle]}>
           <Pressable

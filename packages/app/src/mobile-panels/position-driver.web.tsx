@@ -7,6 +7,7 @@ import Animated, {
   type SharedValue,
 } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
+import { mobileBridge } from "../utils/ios-bridge";
 import { getMobilePanelFrame } from "./model";
 import {
   createPanelPositionSink,
@@ -79,10 +80,16 @@ export function usePanelMotionStyles(
     return { opacity: isLeft ? frame.leftBackdropOpacity : frame.rightBackdropOpacity };
   }, [dockedShared, isLeft, value, widthShared]);
 
+  // Keep the mobile project list measured between swipes so the first touch move
+  // doesn't have to lay out every row. Visibility also excludes hidden controls from focus.
+  const retainLayout = isLeft && Boolean(mobileBridge);
   const overlay = useAnimatedStyle(() => {
     const isVisible = dockedShared.value || (isLeft ? value.value < 0 : value.value > 0);
+    if (retainLayout) {
+      return { display: "flex" as const, visibility: isVisible ? "visible" : "hidden" };
+    }
     return { display: isVisible ? ("flex" as const) : ("none" as const) };
-  }, [dockedShared, isLeft, value]);
+  }, [dockedShared, isLeft, retainLayout, value]);
 
   return { panel, backdrop, overlay, dockedShared };
 }
