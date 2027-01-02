@@ -2,7 +2,7 @@
 id: PORT-110
 title: Fix mobile typing stalls and jumping black bottom edge
 status: In Progress
-updated_date: '2027-01-02T10:30:04Z'
+updated_date: '2027-01-02T10:35:23Z'
 assignee: []
 created_date: '2027-01-02T09:08:48Z'
 labels: [mobile, performance]
@@ -54,4 +54,6 @@ Build 26. XCTest verified the 36-character inline answer on the iOS simulator af
 Build 27. Captured UIKit keyboard notifications and WKWebView geometry in a temporary simulator-only probe. With a 402 × 874 layout the keyboard began at y=546. Inline focus panned by 262 points, reducing innerHeight to 612. The old 80-point check saw only 66 points and left body bounds at −262 to 612. Focusing the composer gave innerHeight 546 and a 328-point pan. Use documentElement.clientHeight (874 in both cases) to detect and bound keyboard motion. The new regression failed on the old code and passes now.
 
 Both focused fields produced body bounds 0 to 546 after settling. XCTest verified a 36-character answer. Across 45 inline and composer input events the maximum event-to-next-animation-frame time was 50 ms. This excludes time before JS receives the input and is not a measurement of final paint. The Android emulator upgraded from Build 26 and displayed the 36-character answer. Check hardware typing, dictation, multiline input and interactive dismissal before closing.
+
+Build 27 follow-up. Opening Tools while the composer had focus left only the top of the Run sheet visible after keyboard dismissal. Delay Pill Hub presentation until the shell releases its keyboard layout and the new frame is measured. Cancel on dismissal and allow presentation after 650 ms if the final resize never arrives. The original sheet opened fully in two iOS simulator runs, including one without diagnostic instrumentation. Seven Chromium menu tests and the app type check passed.
 <!-- SECTION:NOTES:END -->

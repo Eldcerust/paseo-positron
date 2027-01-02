@@ -538,9 +538,39 @@ function MenuSheetSurface({
     [keyboardFocusScope],
   );
 
+  // On iOS the trigger blurs the composer before WebKit restores the viewport.
+  // Gorhom otherwise measures Pill Hub against the short keyboard frame and
+  // keeps that translation even after the WebView returns to full height.
+  const [waitingForKeyboard, setWaitingForKeyboard] = useState(
+    () =>
+      testID === "paseo-pill-hub" &&
+      typeof document !== "undefined" &&
+      document.documentElement.hasAttribute("data-paseo-keyboard"),
+  );
+  useEffect(() => {
+    if (!waitingForKeyboard) return;
+    if (!menu.open) {
+      onDismissed();
+      return;
+    }
+    const root = document.documentElement;
+    const ready = () => setWaitingForKeyboard(false);
+    let frame = 0;
+    const check = () => {
+      frame = requestAnimationFrame(root.hasAttribute("data-paseo-keyboard") ? check : ready);
+    };
+    check();
+    // A floating keyboard or a cancelled dismissal must not strand the trigger.
+    const fallback = setTimeout(ready, 650);
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(fallback);
+    };
+  }, [menu.open, onDismissed, waitingForKeyboard]);
+
   const handleClose = useCallback(() => menu.setOpen(false), [menu]);
   const { sheetRef, handleSheetChange, handleSheetDismiss } = useIsolatedBottomSheetVisibility({
-    visible: menu.open,
+    visible: menu.open && !waitingForKeyboard,
     isEnabled: true,
     onClose: handleClose,
     // Android Back steps back through the pages before it closes the sheet.

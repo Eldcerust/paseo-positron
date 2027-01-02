@@ -22,6 +22,21 @@ import {
 } from "../context-menu";
 import { MenuRoot, MenuSurface, MenuTrigger } from "./index";
 
+// The browser project stubs Gorhom with a null component. Observe the same
+// imperative presentation call that mounts the real sheet on the phone.
+const presentSheet = vi.hoisted(() => vi.fn());
+vi.mock("@gorhom/bottom-sheet", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@gorhom/bottom-sheet")>();
+  const { useImperativeHandle } = await import("react");
+  return {
+    ...original,
+    BottomSheetModal({ ref }: { ref: React.Ref<unknown> }) {
+      useImperativeHandle(ref, () => ({ present: presentSheet, dismiss: () => {} }), []);
+      return null;
+    },
+  };
+});
+
 beforeEach(() => vi.stubGlobal("React", React));
 
 const SAFE_AREA = {
@@ -252,4 +267,58 @@ it("returns focus to the terminal after a dialog opens and closes its menu", asy
   } finally {
     cancel?.();
   }
+});
+
+describe("Pill Hub keyboard handoff", () => {
+  beforeEach(async () => {
+    await page.viewport(390, 844);
+    await expect.poll(() => Dimensions.get("window").width).toBe(390);
+    presentSheet.mockClear();
+    document.documentElement.setAttribute("data-paseo-keyboard", "");
+  });
+
+  afterEach(() => document.documentElement.removeAttribute("data-paseo-keyboard"));
+
+  function Hub({ open = true }: { open?: boolean }) {
+    return (
+      <MenuRoot compactMode="sheet" open={open} onOpenChange={NOOP}>
+        <MenuTrigger accessibilityLabel="Tools">
+          <Text>Tools</Text>
+        </MenuTrigger>
+        <MenuSurface sheetTitle="Tools" testID="paseo-pill-hub">
+          <Text>Run</Text>
+        </MenuSurface>
+      </MenuRoot>
+    );
+  }
+
+  it("waits for the iOS keyboard to retract before presenting", async () => {
+    mount(<Hub />);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(presentSheet).not.toHaveBeenCalled();
+    document.documentElement.removeAttribute("data-paseo-keyboard");
+    await expect.poll(() => presentSheet.mock.calls.length, { timeout: 400 }).toBe(1);
+  });
+
+  it("does not open a dismissed sheet when the keyboard retracts", async () => {
+    let close!: () => void;
+    function Owner() {
+      const [open, setOpen] = useState(true);
+      close = () => setOpen(false);
+      return <Hub open={open} />;
+    }
+    mount(<Owner />);
+    act(() => close());
+    document.documentElement.removeAttribute("data-paseo-keyboard");
+    await new Promise((resolve) => setTimeout(resolve, 750));
+    expect(presentSheet).not.toHaveBeenCalled();
+  });
+
+  it("still opens once if WebKit never sends the final resize", async () => {
+    mount(<Hub />);
+    await expect.poll(() => presentSheet.mock.calls.length, { timeout: 1800 }).toBe(1);
+    document.documentElement.removeAttribute("data-paseo-keyboard");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(presentSheet).toHaveBeenCalledOnce();
+  });
 });
