@@ -33,7 +33,7 @@ It integrates upstream Paseo baseline [`852df24f13`](https://github.com/getpaseo
 | Local daemon launch | Electron spawns a Node.js entry point (`ELECTRON_RUN_AS_NODE`) | Packaged [Bun AOT UI host](packages/desktop-bun/src/ui-host-entry.js) manages the daemon and serves the UI |
 | Desktop HTTP routing | `paseo://app/…` custom protocol handler | [ElysiaJS](packages/desktop-bun/src/ui-host.js) on `127.0.0.1` with byte-preserving `/api/*` proxying |
 | Daemon HTTP routing | Express | [ElysiaJS router](packages/server/src/server/http-router.ts) preserving Node streams, backpressure, and error semantics |
-| Mobile shell | Expo native app | [Tauri v2 mobile shell](mobile-shell) embedding the shared web UI and bundled Tools plugin clients |
+| Mobile shell | Expo native app | [Tauri v2 mobile shell](mobile-shell) embedding the shared web UI and loading plugins from each workspace host |
 | Large timeline hydration | Linear scan/copy per tool update | Indexed hydration buffer (see [docs/bun-desktop.md](docs/bun-desktop.md#included-ui-performance-patch)) |
 
 ### Architecture at a Glance
@@ -101,7 +101,7 @@ See [mobile-shell/README.md](mobile-shell/README.md) for toolchain versions, sig
 - [Installing & running the standalone AOT distribution](docs/bun-dist.md)
 - [Positron upstream sync & mobile release checklist](docs/positron-sync.md)
 - [Mobile shell build & profiling](mobile-shell/README.md)
-- [Bundled mobile Tools plugin clients](mobile-shell/tools-clients/README.md)
+- [Workspace host plugin policy](docs/positron-sync.md)
 - [Original upstream Paseo README](README.upstream.md) (translations: [中文](README.zh-CN.md) · [日本語](README.ja.md) · [한국어](README.ko.md))
 - [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 

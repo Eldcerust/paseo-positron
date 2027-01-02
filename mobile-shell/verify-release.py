@@ -9,11 +9,10 @@ import zipfile
 
 
 def check_clients(binary, platform):
-    folder = Path(__file__).resolve().parent / "tools-clients"
-    for name in ("pill-hub", "shell-yeah", "workspace-links-fork"):
-        source = (folder / (name + ".js")).read_bytes()
-        if not source or source not in binary:
-            raise SystemExit(f"{platform} missing exact {name} client")
+    # Reject the raw host-client wrapper previously embedded in the native shells.
+    wrapper = b"(function(require) {\nconst module = { exports: {} };\nconst exports = module.exports;"
+    if wrapper in binary:
+        raise SystemExit(f"{platform} contains embedded plugin client code")
 
 
 def check_ios(archive):

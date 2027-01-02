@@ -16,10 +16,10 @@ async fn plugin_cache(
         let dir = app.path().app_cache_dir().map_err(|e| e.to_string())?;
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let mut db = Connection::open(dir.join("plugins.sqlite")).map_err(|e| e.to_string())?;
-        if bundles.is_some() {
-            return cache(&mut db, &host, bundles);
-        }
-        cache(&mut db, &host, None).map(cache::with_tools_clients)
+        // The workspace host supplies every plugin, including Pill Hub and its tabs.
+        // A cold cache must return empty so the host sends its own client code.
+        // Never seed this with packaged clients or another host's entries.
+        cache(&mut db, &host, bundles)
     })
     .await
     .map_err(|e| e.to_string())?

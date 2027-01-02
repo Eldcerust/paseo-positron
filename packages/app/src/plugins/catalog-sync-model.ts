@@ -101,6 +101,8 @@ export function syncPluginCatalog({
         );
         approvals.reconcileHostPlugins(serverId, runnable);
       }
+      // Only this host's catalog defines eligible contributions. A cached bundle
+      // can save a download, but cannot add tabs or grant execution approval.
       registry.installCatalog(serverId, latestCatalog, { ...installationOptions, replacePluginId });
     } finally {
       applying = false;

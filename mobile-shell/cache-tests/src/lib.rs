@@ -74,15 +74,21 @@ fn unchanged_disk_sync_has_no_write_syscalls() {
 }
 
 #[test]
-fn packaged_tools_fill_only_missing_entries() {
-    let cold = with_tools_clients(Vec::new());
-    assert_eq!(cold.len(), 3);
-    assert!(cold.iter().all(Bundle::valid));
-    for id in ["pill-hub", "shell-yeah", "workspace-links-fork"] {
-        let mut updated = make();
-        updated.id = id.into();
-        let warm = with_tools_clients(vec![updated]);
-        assert_eq!(warm.len(), 3);
-        assert_eq!(warm.iter().find(|b| b.id == id).unwrap().client_bundle, "abc");
+fn mobile_tools_follow_only_the_workspace_host() {
+    let mut db = Connection::open_in_memory().unwrap();
+    assert!(cache(&mut db, "a", None).unwrap().is_empty());
+    let mut hub = make();
+    hub.id = "pill-hub".into();
+    let mut export = make();
+    export.id = "paseo-exporter-fork".into();
+    cache(&mut db, "a", Some(vec![hub])).unwrap();
+    cache(&mut db, "b", Some(vec![export])).unwrap();
+    for (host, expected) in [("a", "pill-hub"), ("b", "paseo-exporter-fork")] {
+        let entries = cache(&mut db, host, None).unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].id, expected);
     }
+    cache(&mut db, "a", Some(vec![])).unwrap();
+    assert!(cache(&mut db, "a", None).unwrap().is_empty());
+    assert_eq!(cache(&mut db, "b", None).unwrap().len(), 1);
 }

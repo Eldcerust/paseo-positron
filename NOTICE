@@ -48,22 +48,6 @@ Maintained by Eldcerust (https://github.com/Eldcerust/paseo-positron), including
 - Runtime, terminal lifecycle, workspace observation, and rendering optimizations
 
 ================================================================================
-Bundled Mobile Tools Plugin Clients (mobile-shell/tools-clients/)
-================================================================================
-
-The iOS and Android mobile builds embed unmodified client bundles alongside
-their respective MIT license files:
-
-- Pill Hub (pill-hub.js, pill-hub.LICENSE)
-  Copyright (c) 2026 Eldcerust — MIT License
-
-- Shell Yeah (shell-yeah.js, shell-yeah.LICENSE)
-  Copyright (c) 2026 Steve Castaneda — MIT License
-
-- Workspace Links Fork (workspace-links-fork.js, workspace-links-fork.LICENSE)
-  Copyright (c) 2026 Steve Castaneda — MIT License
-
-================================================================================
 Third-Party Dependencies
 ================================================================================
 
