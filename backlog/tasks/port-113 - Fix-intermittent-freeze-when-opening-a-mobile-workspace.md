@@ -2,7 +2,7 @@
 id: PORT-113
 title: Fix intermittent freeze when opening a mobile workspace
 status: In Progress
-updated_date: '2027-01-02T10:03:40Z'
+updated_date: '2027-01-02T10:21:38Z'
 assignee: []
 created_date: '2027-01-02T09:11:50Z'
 labels: [mobile, performance]
@@ -37,4 +37,17 @@ Tapping a workspace sometimes freezes the app for 3–5 seconds before its messa
 For a workspace without saved layout, prefetch now selects the earliest eligible agent in one pass with the same ID tie-break. Previously it built the full visibility result, sorted all candidates and copied the set to select one ID. Saved-layout navigation is unchanged. 33 agent visibility tests and 12 switch-cover browser tests passed. Compare workspace.switch.press, first_commit_rows, list_ready and cover_off against message fetch timings on devices. No evidence yet that selection alone accounts for the reported 3–5 seconds.
 
 Build 25 candidate. On the Android emulator, switching from verify23 to history showed a loading spinner at the first capture around one second after selection. The 65-turn synthetic chat then loaded. This confirms navigation but does not bound time to messages or rule out stalls.
+
+Build 26. Positron uses a WebView, so the native cover preparation never ran on its direct route. Compact WebViews now prepare cold timelines before navigation, using the existing owner and deferred release. Preparation skips the current workspace. The switch tests passed 13 cases and the app type check passed.
+
+Production web exports in mobile Chromium, 390 × 844, 4× CPU throttling, local test daemon, mock 65-turn chat, three fresh profiles per version. The shell bridge was simulated at tap time. Times are milliseconds from pointer down. Visibility uses Playwright polling on the target message. Warm returns may reuse the retained screen.
+
+| Measurement | Build 25 | Build 26 |
+| --- | --- | --- |
+| First timeline request | 490, 519, 521 | 434, 390, 399 |
+| First visible target | 830, 880, 854 | 774, 726, 729 |
+| Return to target | 330, 347, 311 | 282, 285, 282 |
+| Long task at timeline response | 249, 276, 245 | 193, 181, 189 |
+
+The prefetch-only trial had a median first visible target of 834 ms. Build 26 also reduces the initial mount under PORT-111. The intermittent 3–5 second freeze did not reproduce here. Native device and slow-link checks remain open.
 <!-- SECTION:NOTES:END -->

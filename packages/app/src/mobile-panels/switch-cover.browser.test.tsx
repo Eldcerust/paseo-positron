@@ -676,3 +676,44 @@ it("ignores delayed readiness from a replaced tab within the same switch", () =>
   handles[1]!.present({ kind: "fallthrough", view: "chat" });
   expect(presented).toEqual([{ kind: "fallthrough", view: "chat" }]);
 });
+
+describe("direct mobile workspace navigation", () => {
+  it("starts history preparation before navigation and releases each lease even on failure", () => {
+    const events: string[] = [];
+    const command = createWorkspaceSwitchCommand({
+      isCompactNative: () => false,
+      getController: () => null,
+      getFocusedWorkspace: () => ({ serverId: SERVER_ID, workspaceId: "current" }),
+      getSettledPanel: () => usePanelStore.getState().mobilePanel,
+      dismissKeyboard: vi.fn(),
+      closeWorkspaceSidebar: vi.fn(),
+      workspaceExists: () => true,
+      prepareDirect: ({ workspaceId }) => {
+        events.push("prepare " + workspaceId);
+        return () => events.push("release " + workspaceId);
+      },
+      navigateToWorkspace: ({ workspaceId }) => {
+        events.push("navigate " + workspaceId);
+        if (workspaceId === "missing") throw new Error("navigation failed");
+      },
+    });
+    const open = (workspaceId: string) =>
+      command.openWorkspace({ serverId: SERVER_ID, workspaceId });
+    open("current");
+    open("one");
+    open("two");
+    expect(() => open("missing")).toThrow("navigation failed");
+    expect(events).toEqual([
+      "navigate current",
+      "prepare one",
+      "navigate one",
+      "release one",
+      "prepare two",
+      "navigate two",
+      "release two",
+      "prepare missing",
+      "navigate missing",
+      "release missing",
+    ]);
+  });
+});

@@ -126,6 +126,7 @@ import { navigateToWorkspace } from "@/stores/navigation-active-workspace-store"
 import { useStableEvent } from "@/hooks/use-stable-event";
 import { useForkAgent } from "@/hooks/use-fork-agent";
 import { isWeb } from "@/constants/platform";
+import { getMobileBridge } from "@/utils/ios-bridge";
 import type { Theme } from "@/styles/theme";
 import { recordRenderProfileReasons } from "@/utils/render-profiler";
 import { useRetainedPanelActive } from "@/components/retained-panel";
@@ -708,6 +709,7 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
       revealLoadedHistory,
       loadOlder,
     } = useStreamHistoryWindow({
+      compactWebView: isMobile && Boolean(getMobileBridge()),
       items: presentation.tail,
       loadRemoteOlder,
     });
@@ -1463,7 +1465,9 @@ const AgentStreamViewComponent = forwardRef<AgentStreamViewHandle, AgentStreamVi
                 </ToolCallExpansionContext.Provider>
               </MessageOuterSpacingProvider>
               {outlineInset > 0 &&
-              (chatOutline.prompts.length >= 2 || chatOutline.loadNewer || chatOutline.loadOlder) ? (
+              (chatOutline.prompts.length >= 2 ||
+                chatOutline.loadNewer ||
+                chatOutline.loadOlder) ? (
                 <ChatOutlineRail
                   prompts={chatOutline.prompts}
                   activePrompt={chatOutline.activePrompt}

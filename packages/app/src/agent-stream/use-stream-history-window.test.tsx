@@ -27,6 +27,24 @@ describe("useStreamHistoryWindow", () => {
     expect(result.current.start).toBe(2);
   });
 
+  it("opens a compact WebView at a whole turn and keeps normal local paging", async () => {
+    const items = Array.from({ length: 20 }, (_, turn) => [
+      message(`u${turn}`, "user_message"),
+      message(`a${turn}`, "assistant_message"),
+    ]).flat();
+    items.push(message("latest", "user_message"));
+    const loadRemoteOlder = vi.fn();
+    const { result } = renderHook(() =>
+      useStreamHistoryWindow({ items, loadRemoteOlder, compactWebView: true }),
+    );
+    expect(result.current.start).toBe(30);
+    await act(async () => result.current.loadOlder());
+    expect(result.current.start).toBe(10);
+    await act(async () => result.current.loadOlder());
+    expect(result.current.start).toBe(0);
+    expect(loadRemoteOlder).not.toHaveBeenCalled();
+  });
+
   it("reveals loaded history before requesting an older daemon page", async () => {
     Object.defineProperty(globalThis, "__PASEO_E2E_WEB_MOUNTED_RECENT_STREAM_ITEMS", {
       value: 2,

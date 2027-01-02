@@ -25,7 +25,8 @@ import {
   type ActiveWorkspaceSelection,
 } from "@/stores/navigation-active-workspace-store";
 import { usePanelStore } from "@/stores/panel-store";
-import { useSessionStore } from "@/stores/session-store";
+import { getMobileBridge } from "@/utils/ios-bridge";
+import { selectAgentTimelineState, useSessionStore } from "@/stores/session-store";
 import { selectWorkspaceExists } from "@/stores/session-store-hooks/selectors";
 import {
   collectAllTabs,
@@ -62,13 +63,13 @@ export type { FirstContent, SwitchDestination, WorkspaceSwitchCommand };
 
 let nextPrepareLeaseId = 0;
 
-function prepareHistory(destination: ActiveWorkspaceSelection) {
+function prepareHistory(destination: ActiveWorkspaceSelection, coldOnly = false) {
   const sessions = useSessionStore.getState();
   const sync = sessions.sessions[destination.serverId]?.viewedTimelineSync;
   const key = buildWorkspaceTabPersistenceKey(destination);
   const state = useWorkspaceLayoutStore.getState();
   const layout = key ? state.layoutByWorkspace[key] : null;
-  const ids =
+  const candidates =
     layout && key
       ? selectVisibleAgentIds({
           layout,
@@ -79,6 +80,13 @@ function prepareHistory(destination: ActiveWorkspaceSelection) {
           explorerVisible: false,
         })
       : firstAutoOpenAgentIds(sessions.sessions[destination.serverId], destination.workspaceId);
+  const ids = coldOnly
+    ? candidates.filter(
+        (id) =>
+          selectAgentTimelineState(sessions.sessions[destination.serverId], id).status === "cold",
+      )
+    : candidates;
+  if (ids.length === 0) return () => {};
   // Share the replica's in-flight read with the destination until its own visibility takes over.
   // Release in a `LowPriority` task (after the commit task ends and `useViewedAgentTimelines`
   // publishes in passive effects at `NormalPriority`) so releasing the lease never fires sync store
@@ -220,6 +228,19 @@ export function useWorkspaceSwitchCommand(): WorkspaceSwitchCommand {
       },
       workspaceExists: ({ serverId, workspaceId }) =>
         selectWorkspaceExists(useSessionStore.getState(), serverId, workspaceId),
+      // The mobile WebView navigates directly without mounting the native switch cover.
+      prepareDirect: (destination) => {
+        if (!stateRef.current.isCompact || !getMobileBridge()) return;
+        if (
+          !selectWorkspaceExists(
+            useSessionStore.getState(),
+            destination.serverId,
+            destination.workspaceId,
+          )
+        )
+          return;
+        return prepareHistory(destination, true);
+      },
       navigateToWorkspace: ({ serverId, workspaceId }) => {
         navigateToWorkspace({ serverId, workspaceId });
       },

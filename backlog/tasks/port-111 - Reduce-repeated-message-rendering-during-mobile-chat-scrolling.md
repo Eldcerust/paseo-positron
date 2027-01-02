@@ -2,7 +2,7 @@
 id: PORT-111
 title: Reduce repeated message rendering during mobile chat scrolling
 status: In Progress
-updated_date: '2027-01-02T10:07:41Z'
+updated_date: '2027-01-02T10:21:38Z'
 assignee: []
 created_date: '2027-01-02T09:08:48Z'
 labels: [mobile, performance]
@@ -42,4 +42,6 @@ Stabilized TanStack Virtual 3.13.21 getItemKey while virtual history is unchange
 Build 25 candidate. On the Android emulator, two opposite swipes in a 65-turn synthetic chat produced 34 frames, all marked janky by gfxinfo (median 73 ms, p95 129 ms). This small sample includes emulator overhead. Profile React commits and WebView rendering on hardware before closing.
 
 After Build 25, indexed anchor IDs lazily per virtual history snapshot and skipped deduplication and sorting when the default range suffices. In Chromium a tracked visible row in a 200-row timeline received no extra renderer calls on a three-row scroll and return. All 35 browser and 20 unit checks passed. This does not cover remounts beyond overscan or device frame times.
+
+Build 26. The compact WebView initially mounts ten recent items plus turn alignment, with normal paging and automatic fill. Seven history-window tests passed. In the 65-turn synthetic chat the first 11 DOM rows survived scrolling to 131 rows and back. A separate instrumented run counted React StreamRow calls on seven original rows during prepends. Subsequent movement inside the loaded window did not increase the counts. Check footer and layout identity on prepend. Long histories still grow the mounted window.
 <!-- SECTION:NOTES:END -->

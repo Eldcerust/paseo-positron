@@ -51,11 +51,16 @@ function reconcileHistoryWindow(input: {
 export function useStreamHistoryWindow(input: {
   items: StreamItem[];
   loadRemoteOlder: () => boolean | Promise<boolean>;
+  compactWebView?: boolean;
 }) {
   const { items, loadRemoteOlder } = input;
+  // Limit the first commit on phones. Keep whole turns, normal page sizes on
+  // upward scroll and the existing automatic fill for short rows.
+  const recent = getMountedRecentStreamItems();
+  const initialCount = input.compactWebView ? Math.min(10, recent) : recent;
   const initialStart = useMemo(
-    () => findMountedWindowStart({ items, minMountedCount: getMountedRecentStreamItems() }),
-    [items],
+    () => findMountedWindowStart({ items, minMountedCount: initialCount }),
+    [items, initialCount],
   );
   const initialBoundaryItemId = initialStart === 0 ? null : (items[initialStart]?.id ?? null);
   const [window, setWindow] = useState(() => ({

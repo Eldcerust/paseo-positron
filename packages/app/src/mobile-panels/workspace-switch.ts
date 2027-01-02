@@ -336,6 +336,7 @@ export interface WorkspaceSwitchCommandDeps {
   dismissKeyboard(): void;
   closeWorkspaceSidebar(): void;
   workspaceExists(destination: ActiveWorkspaceSelection): boolean;
+  prepareDirect?(destination: ActiveWorkspaceSelection): (() => void) | undefined;
   navigateToWorkspace(destination: ActiveWorkspaceSelection): void;
 }
 
@@ -370,10 +371,18 @@ export function createWorkspaceSwitchCommand(
         );
         return;
       }
-      deps.navigateToWorkspace({
-        serverId: destination.serverId,
-        workspaceId: destination.workspaceId,
-      });
+      const changed =
+        current?.serverId !== destination.serverId ||
+        current.workspaceId !== destination.workspaceId;
+      const release = changed ? deps.prepareDirect?.(destination) : undefined;
+      try {
+        deps.navigateToWorkspace({
+          serverId: destination.serverId,
+          workspaceId: destination.workspaceId,
+        });
+      } finally {
+        release?.();
+      }
     },
   };
 }
