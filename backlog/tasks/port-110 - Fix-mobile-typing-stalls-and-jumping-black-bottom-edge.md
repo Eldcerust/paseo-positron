@@ -1,0 +1,37 @@
+---
+id: PORT-110
+title: Fix mobile typing stalls and jumping black bottom edge
+status: To Do
+assignee: []
+created_date: '2027-01-02T09:08:48Z'
+labels: [mobile, performance]
+dependencies: []
+priority: high
+ordinal: 110000
+workflow_history:
+  - at: '2027-01-02T09:08:48Z'
+    status: To Do
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+While typing in chat, input sometimes freezes, the black bottom edge shoots high up the screen and returns, then the queued characters appear all at once. Test continuous typing with keyboard open in short and long chats, during streaming and after scrolling. Check whether the jump and input delay share a cause.
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 Correlate input-to-paint delay and main-thread stalls with keyboard, visual viewport, bottom inset and composer height changes.
+- [ ] #2 Verify continuous input paints promptly in order without bursts, loss, duplication or cursor jumps on iOS and Android.
+- [ ] #3 Verify the bottom edge stays stable through typing, multiline wrapping, keyboard transitions and scrolling. Record device, build and before/after traces.
+<!-- AC:END -->
+
+## Investigation notes
+
+In `mobile-shell/ios-interactions.js`, resize events immediately update body height and top from visualViewport while scroll events use requestAnimationFrame. Trace transitions across the 80 px keyboard threshold. Android uses system bar and IME insets in `MainActivity.kt`. Check input latency independently of layout on both platforms.
+
+### iPhone evidence from the 16:08 captures
+
+The inline question answer field has focus while the main composer is empty. In the first frame the app ends around y=1223 with black below. In the second, the keyboard starts at that same position but the app ends around y=648. Submit overlaps the status bar, the focused field is offscreen and the pills and composer have moved upward together by roughly 575 screenshot pixels.
+
+Reproduce by typing into an inline free-text answer during an active turn. Compare against typing directly in the composer. Record window scrollY, visualViewport height, offsetTop and pageTop, body bounds and focused field bounds during keyboard presentation and dismissal. Check for duplicate viewport compensation. Confirm no gap, status-bar overlap or hidden input. The screenshots establish the displacement, not the cause of the input backlog.
