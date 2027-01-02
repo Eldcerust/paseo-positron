@@ -1,3 +1,4 @@
+import { getTauriChrome } from "./tauri-window-chrome";
 import { getDesktopWindow } from "@/desktop/electron/window";
 import {
   getDesktopWindowChromeMode,
@@ -24,9 +25,9 @@ export interface ElectronWindowChromeDeps {
 }
 
 const DEFAULT_ELECTRON_DEPS: ElectronWindowChromeDeps = {
-  isElectronRuntime,
-  getChromeMode: getDesktopWindowChromeMode,
-  getWindow: getDesktopWindow,
+  isElectronRuntime: () => isElectronRuntime() || !!getTauriChrome(),
+  getChromeMode: () => getTauriChrome()?.mode ?? getDesktopWindowChromeMode(),
+  getWindow: () => getTauriChrome()?.bridge ?? getDesktopWindow(),
 };
 
 const MAX_PRELOAD_RETRIES = 40;

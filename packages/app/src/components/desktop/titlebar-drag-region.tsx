@@ -1,3 +1,4 @@
+import { getTauriChrome } from "@/desktop/tauri-window-chrome";
 import { useIsMobilePanelActive } from "@/mobile-panels/settled-panel";
 import { getIsElectronRuntime, useIsCompactFormFactor } from "@/constants/layout";
 import { isNative } from "@/constants/platform";
@@ -55,23 +56,28 @@ const TOP_RESIZER_STYLE: React.CSSProperties = {
 };
 
 /**
- * Static drag overlay and top-edge resizer. Returns null on non-Electron.
+ * Static drag overlay and top-edge resizer. Returns null on ordinary browsers.
  * Place as FIRST child of any positioned container that should be draggable.
  */
 export function TitlebarDragRegion({ inWorkspaceDrawer = false }: { inWorkspaceDrawer?: boolean }) {
   // Electron hit-tests drag regions through overlays. Keep only the drawer's blank strip draggable.
   const sidebarOpen = useIsMobilePanelActive("agent-list");
   const drawerOpen = useIsCompactFormFactor() && sidebarOpen;
-  if (isNative || !getIsElectronRuntime() || drawerOpen !== inWorkspaceDrawer) {
+  const tauri = getTauriChrome();
+  if (isNative || (!tauri && !getIsElectronRuntime()) || drawerOpen !== inWorkspaceDrawer) {
     return null;
   }
 
   return (
     <>
       {/* Drag overlay — VS Code .titlebar-drag-region (titlebarpart.css:57-64) */}
-      <div data-window-drag-region="" style={DRAG_OVERLAY_STYLE} />
+      <div
+        data-window-drag-region=""
+        data-tauri-drag-region={tauri ? "" : undefined}
+        style={DRAG_OVERLAY_STYLE}
+      />
       {/* Top-edge resizer — VS Code .resizer (titlebarpart.css:249-256) */}
-      <div style={TOP_RESIZER_STYLE} />
+      {tauri?.mode !== "native-mac" && <div style={TOP_RESIZER_STYLE} />}
     </>
   );
 }

@@ -321,7 +321,41 @@ fn main() {
                 let capture_origin = url.clone();
                 let opener = app.handle().clone();
                 let popup_opener = opener.clone();
-                let _window = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
+                // Grant chrome controls only to this launch's UI, never workspace previews.
+                let origin = allowed_origin.ascii_serialization();
+                app.add_capability(
+                    tauri::ipc::CapabilityBuilder::new("desktop-window")
+                        .window("main")
+                        .local(false)
+                        .remote(format!("{origin}/*"))
+                        .permission("core:window:allow-start-dragging")
+                        .permission("core:window:allow-internal-toggle-maximize")
+                        .permission("core:window:allow-is-maximized")
+                        .permission("core:window:allow-is-fullscreen")
+                        .permission("core:window:allow-minimize")
+                        .permission("core:window:allow-toggle-maximize")
+                        .permission("core:window:allow-close")
+                        .permission("core:window:allow-set-fullscreen")
+                        .permission("core:window:allow-set-background-color"),
+                )?;
+                let mode = match std::env::consts::OS {
+                    "macos" => "native-mac",
+                    "windows" => "custom-windows",
+                    _ => "custom-linux",
+                };
+                let builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
+                    .initialization_script(format!(
+                        "if (window === top && location.origin === {}) window.__PASEO_WINDOW_MODE__ = '{mode}';",
+                        serde_json::to_string(&origin)?
+                    ));
+                #[cfg(target_os = "macos")]
+                let builder = builder
+                    .title_bar_style(tauri::TitleBarStyle::Overlay)
+                    .hidden_title(true)
+                    .traffic_light_position(tauri::LogicalPosition::new(12., 14.));
+                #[cfg(not(target_os = "macos"))]
+                let builder = builder.decorations(false).shadow(false);
+                let _window = builder
                     .title("Paseo Positron")
                     .inner_size(1280.0, 860.0)
                     .min_inner_size(900.0, 600.0)

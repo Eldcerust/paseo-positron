@@ -1,3 +1,4 @@
+import { getTauriChrome } from "./tauri-window-chrome";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DesktopWindowBridge, DesktopWindowChromeMode } from "@/desktop/host";
 import { desktopWindowChromeHost as defaultWindowChromeHost } from "@/desktop/window-chrome-host.noop";
@@ -506,4 +507,40 @@ describe("window-chrome-host", () => {
       backgroundColor: "#282c34",
     });
   });
+});
+
+describe("Positron desktop chrome", () => {
+  it("keeps ordinary browser and preview windows free of native controls", () => {
+    expect(getTauriChrome({} as Window)).toBeNull();
+    expect(
+      getTauriChrome(Object.assign({} as Window, { __TAURI_INTERNALS__: { invoke: vi.fn() } })),
+    ).toBeNull();
+  });
+
+  it.each(["native-mac", "custom-linux", "custom-windows"] as const)(
+    "forwards theme, resize and controls for %s",
+    async (mode) => {
+      const invoke = vi.fn().mockResolvedValue(false);
+      const target = Object.assign(new EventTarget() as Window, {
+        __PASEO_WINDOW_MODE__: mode,
+        __TAURI_INTERNALS__: { invoke },
+      });
+      const chrome = getTauriChrome(target)!;
+      expect(chrome.mode).toBe(mode);
+      const resize = vi.fn();
+      const dispose = await chrome.bridge.onResized!(resize);
+      target.dispatchEvent(new Event("resize"));
+      dispose();
+      target.dispatchEvent(new Event("resize"));
+      expect(resize).toHaveBeenCalledTimes(1);
+      await chrome.bridge.updateChrome!({ backgroundColor: "#ff8800" });
+      expect(invoke).toHaveBeenCalledWith("plugin:window|set_background_color", {
+        value: [255, 136, 0, 255],
+      });
+      await chrome.bridge.setFullscreen!(true);
+      expect(invoke).toHaveBeenCalledWith("plugin:window|set_fullscreen", { value: true });
+      await chrome.bridge.toggleMaximize!();
+      expect(invoke).toHaveBeenCalledWith("plugin:window|toggle_maximize", undefined);
+    },
+  );
 });
