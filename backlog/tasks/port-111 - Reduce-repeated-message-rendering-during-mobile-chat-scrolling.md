@@ -2,7 +2,7 @@
 id: PORT-111
 title: Reduce repeated message rendering during mobile chat scrolling
 status: In Progress
-updated_date: '2027-01-02T10:25:11Z'
+updated_date: '2027-01-02T10:30:04Z'
 assignee: []
 created_date: '2027-01-02T09:08:48Z'
 labels: [mobile, performance]
@@ -46,4 +46,6 @@ After Build 25, indexed anchor IDs lazily per virtual history snapshot and skipp
 Build 26. The compact WebView initially mounts ten recent items plus turn alignment, with normal paging and automatic fill. Seven history-window tests passed. In the 65-turn synthetic chat the first 11 DOM rows survived scrolling to 131 rows and back. A separate instrumented run counted React StreamRow calls on seven original rows during prepends. Subsequent movement inside the loaded window did not increase the counts. Check footer and layout identity on prepend. Long histories still grow the mounted window.
 
 After Build 26, traced the memoized StreamRow in a separate Chromium run with 20 initial rows and a pending inline question. Loading older pages to 132 rows rerendered nine original assistant rows because each completed footer referenced the entire history, a shifted index and a new timing object. The footer now holds only the response span needed for copying and compares items by identity and timing by value. Repeating the same run rerendered zero of those nine rows. One user row updated correctly when its previous neighbor appeared. No additional calls on subsequent scrolling inside loaded history. The production bundles were instrumented only in Playwright. All 47 layout cases, 37 row, footer and live-turn browser cases, and app typecheck passed. Confirm physical scrolling with mixed tool and code rows and measure memory growth.
+
+Build 27 includes the footer fix. On the software-rendered Android emulator, two opposite swipes gave 37 janky frames out of 39 (median 77 ms, p95 150 ms). The React render improvement does not establish smoother device scrolling. Repeat with hardware GPU traces and long mixed histories.
 <!-- SECTION:NOTES:END -->

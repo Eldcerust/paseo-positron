@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH || (process.platform==='linux'?'/usr/bin/chromium':undefined)});
 try {
  const page=await browser.newPage({hasTouch:true,viewport:{width:390,height:844}});
- await page.setContent('<style>body{margin:0;height:100vh}</style><a data-paseo-link="true" href="https://github.com/example/mobile-build"><span>Download IPA</span></a>');
+ await page.setContent('<!doctype html><style>html{height:100%}body{margin:0;height:100vh}</style><a data-paseo-link="true" href="https://github.com/example/mobile-build"><span>Download IPA</span></a>');
  await page.evaluate(()=>{window.links=[];window.__TAURI_INTERNALS__={invoke:async (cmd,args)=>links.push([cmd,args.url,args.menu])};
  document.addEventListener('contextmenu',e=>{e.preventDefault(); links.push(e.target.href)});
  });
@@ -50,6 +50,26 @@ try {
  });
  assert.equal(mutations,0,"unchanged keyboard geometry should not mutate the DOM");
  }
+ // WKWebView subtracts the focus pan from innerHeight. Inline focus
+ // can leave only 66px between innerHeight and the keyboard.
+ await page.setViewportSize({width:402,height:874});
+ const panned=await page.evaluate(async ()=>{
+   const results=[];
+   const original=Object.getOwnPropertyDescriptor(window,'innerHeight');
+   for(const [inner,top,height] of [[612,262,546],[546,328,546],[874,0,874]]){
+     Object.defineProperty(window,'innerHeight',{value:inner,configurable:true});
+     Object.defineProperties(visualViewport,{height:{value:height,configurable:true},pageTop:{value:top,configurable:true}});
+     visualViewport.dispatchEvent(new Event('resize'));
+     await new Promise(requestAnimationFrame);
+     const box=document.body.getBoundingClientRect();
+     results.push([box.top-top,box.bottom-top,document.documentElement.hasAttribute('data-paseo-keyboard')]);
+   }
+   if(original) Object.defineProperty(window,'innerHeight',original);
+   else delete window.innerHeight;
+   return results;
+ });
+ assert.deepEqual(panned,[[0,546,true],[0,546,true],[0,874,false]]);
+ await page.setViewportSize({width:390,height:844});
  const burst=await page.evaluate(async ()=>{
    let reads=0;
    Object.defineProperty(visualViewport,'height',{configurable:true,get(){reads++;return 515}});

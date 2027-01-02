@@ -20,15 +20,18 @@
     if (document.hidden) return;
     const root = document.documentElement;
     if (!root) return;
+    // WKWebView subtracts its focus pan from innerHeight, even while
+    // the layout viewport still spans the entire WebView.
+    const layoutHeight = root.clientHeight;
     const height = viewport?.height;
-    if (!height || viewport.scale !== 1 || innerHeight - height < 80) {
+    if (!height || viewport.scale !== 1 || layoutHeight - height < 80) {
       if (root.hasAttribute('data-paseo-keyboard')) root.removeAttribute('data-paseo-keyboard');
       return;
     }
     // Read both values before writing styles. WebKit can emit intermediate
     // resize/scroll pairs as it pans a focused inline field above the keyboard.
     // The fixed app shell cannot pan beyond the layout viewport during bounce.
-    const top = Math.max(0, Math.min(viewport.pageTop, innerHeight - height));
+    const top = Math.max(0, Math.min(viewport.pageTop, layoutHeight - height));
     root.style.setProperty('--paseo-height', height + 'px');
     root.style.setProperty('--paseo-top', top + 'px');
     root.toggleAttribute('data-paseo-keyboard',true);

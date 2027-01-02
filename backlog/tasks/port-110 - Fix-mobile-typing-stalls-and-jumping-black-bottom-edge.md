@@ -2,7 +2,7 @@
 id: PORT-110
 title: Fix mobile typing stalls and jumping black bottom edge
 status: In Progress
-updated_date: '2027-01-02T10:21:38Z'
+updated_date: '2027-01-02T10:30:04Z'
 assignee: []
 created_date: '2027-01-02T09:08:48Z'
 labels: [mobile, performance]
@@ -50,4 +50,8 @@ Build 25 candidate. The iOS simulator and Android emulator both displayed the fu
 After Build 25, bounded keyboard pan to the fixed layout viewport. A simulated pageTop of -243 previously shifted the body up 243 CSS pixels. Chromium now passes both negative and excessive offsets plus normal keyboard movement. Confirm actual device offsets before attributing the reported gap to this condition.
 
 Build 26. XCTest verified the 36-character inline answer on the iOS simulator after restoring a pending mock question. The Android emulator displayed the same sequence. No large black gap in the captured frames. The iOS keyboard still overlaps the bottom of the composer. No physical-device latency measurement yet.
+
+Build 27. Captured UIKit keyboard notifications and WKWebView geometry in a temporary simulator-only probe. With a 402 × 874 layout the keyboard began at y=546. Inline focus panned by 262 points, reducing innerHeight to 612. The old 80-point check saw only 66 points and left body bounds at −262 to 612. Focusing the composer gave innerHeight 546 and a 328-point pan. Use documentElement.clientHeight (874 in both cases) to detect and bound keyboard motion. The new regression failed on the old code and passes now.
+
+Both focused fields produced body bounds 0 to 546 after settling. XCTest verified a 36-character answer. Across 45 inline and composer input events the maximum event-to-next-animation-frame time was 50 ms. This excludes time before JS receives the input and is not a measurement of final paint. The Android emulator upgraded from Build 26 and displayed the 36-character answer. Check hardware typing, dictation, multiline input and interactive dismissal before closing.
 <!-- SECTION:NOTES:END -->
