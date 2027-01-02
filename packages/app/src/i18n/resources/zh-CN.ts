@@ -118,7 +118,6 @@ export const zhCN: TranslationResources = {
     edit: "编辑",
     other: "其他",
     wrap: "自动换行",
-    tools: "工具",
   },
   common: {
     bottomSheetBackdrop: "底部面板背景",

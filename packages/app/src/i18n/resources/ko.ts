@@ -118,7 +118,6 @@ export const ko: TranslationResources = {
     edit: "편집",
     other: "기타",
     wrap: "줄 바꿈",
-    tools: "도구",
   },
   common: {
     bottomSheetBackdrop: "하단 시트 배경",

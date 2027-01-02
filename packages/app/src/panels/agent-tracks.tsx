@@ -1,4 +1,3 @@
-import { mobileBridge } from "@/utils/ios-bridge";
 import type { AgentAddress } from "@getpaseo/protocol/addresses";
 import { parseAgentProgress } from "@getpaseo/protocol/agent-progress";
 import { isAgentBusy, isAgentTurnRunning } from "@getpaseo/protocol/agent-state-bucket";
@@ -76,7 +75,6 @@ export const AgentTracks = memo(function AgentTracks({
   const hasPluginPillItems = useHasPluginComposerPillItems(serverId);
   const hasPluginButtons = useHasPluginComposerPills(serverId, workspaceId, agentId);
   const hasAnyTrack =
-    Boolean(mobileBridge) ||
     parentAgentId !== null ||
     hasAgentSessionTracks ||
     hasSubagents ||
@@ -225,15 +223,6 @@ const AgentTracksContent = memo(function AgentTracksContent({
   return (
     <ComposerTrackBar trackViewportRef={trackViewportRef}>
       {/* Track instances stay mounted across agent switches; each pill resets its own panel on targetKey. */}
-      {mobileBridge && isCompact ? (
-        <PluginComposerPills
-          serverId={serverId}
-          workspaceId={workspaceId}
-          agentId={agentId}
-          compact
-          hubOnly
-        />
-      ) : null}
       <BackgroundWorkTrack
         targetKey={trackTargetKey}
         model={backgroundModel}
@@ -269,7 +258,6 @@ const AgentTracksContent = memo(function AgentTracksContent({
         workspaceId={workspaceId}
         agentId={agentId}
         compact={isCompact}
-        hubOnly={false}
       />
       <WorkspaceDiffStatPill
         serverId={serverId}

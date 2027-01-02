@@ -119,7 +119,6 @@ export const ptBR: TranslationResources = {
     edit: "Edição",
     other: "Outros",
     wrap: "Quebrar linhas",
-    tools: "Ferramentas",
   },
   common: {
     bottomSheetBackdrop: "Fundo do painel inferior",

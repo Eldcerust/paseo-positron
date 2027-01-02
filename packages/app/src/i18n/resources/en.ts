@@ -116,7 +116,6 @@ export const en = {
     edit: "Edit",
     other: "Other",
     wrap: "Wrap lines",
-    tools: "Tools",
   },
   common: {
     bottomSheetBackdrop: "Bottom sheet backdrop",

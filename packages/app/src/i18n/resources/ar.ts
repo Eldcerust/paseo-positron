@@ -118,7 +118,6 @@ export const ar: TranslationResources = {
     edit: "تعديل",
     other: "أخرى",
     wrap: "التفاف الأسطر",
-    tools: "أدوات",
   },
   common: {
     bottomSheetBackdrop: "خلفية اللوحة السفلية",

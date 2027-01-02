@@ -119,7 +119,6 @@ export const es: TranslationResources = {
     edit: "Edición",
     other: "Otros",
     wrap: "Ajustar líneas",
-    tools: "Herramientas",
   },
   common: {
     bottomSheetBackdrop: "Fondo del panel inferior",

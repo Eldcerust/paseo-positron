@@ -119,7 +119,6 @@ export const ru: TranslationResources = {
     edit: "Правка",
     other: "Прочее",
     wrap: "Перенос строк",
-    tools: "Инструменты",
   },
   common: {
     bottomSheetBackdrop: "Фон нижней панели",

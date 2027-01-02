@@ -32,12 +32,6 @@ interface CatalogSyncInput {
   onCatalogChanged?: () => void;
 }
 
-const reloadByHost = new Map<string, () => void>();
-
-export function reloadComposerPlugins(serverId: string) {
-  reloadByHost.get(serverId)?.();
-}
-
 export function syncPluginCatalog({
   serverId,
   client,
@@ -165,11 +159,6 @@ export function syncPluginCatalog({
     });
     return refreshQueue;
   }
-  const reload = () => {
-    retries = 0;
-    void refresh("pill-hub");
-  };
-  reloadByHost.set(serverId, reload);
   const unsubscribeApprovals = approvals?.subscribe(() => {
     if (cancelled) return;
     if (latestCatalog) {
@@ -218,7 +207,6 @@ export function syncPluginCatalog({
   return () => {
     cancelled = true;
     clearTimeout(retryTimer);
-    if (reloadByHost.get(serverId) === reload) reloadByHost.delete(serverId);
     abortController.abort();
     unsubscribeApprovals?.();
     void observation

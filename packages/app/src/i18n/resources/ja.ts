@@ -119,7 +119,6 @@ export const ja: TranslationResources = {
     edit: "編集",
     other: "その他",
     wrap: "行を折り返す",
-    tools: "ツール",
   },
   common: {
     bottomSheetBackdrop: "ボトムシートの背景",

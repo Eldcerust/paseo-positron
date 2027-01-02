@@ -10,7 +10,7 @@ import type {
 import { compactProviderSnapshot } from "@getpaseo/protocol/provider-snapshot-codec";
 import { settingsRpc } from "@getpaseo/plugin";
 import { providerSnapshotIcons, replaceProviderSnapshotIcons } from "@/data/provider-icons";
-import { reloadComposerPlugins, syncPluginCatalog } from "./catalog-sync-model";
+import { syncPluginCatalog } from "./catalog-sync-model";
 import { createPluginHosts } from "./hosts";
 import { openPluginNotification } from "./notification-open";
 import { PluginExecutionApprovals } from "./execution-approval/store";
@@ -277,25 +277,6 @@ it("settles a failed catalog request instead of loading indefinitely", async () 
 
   await expect.poll(() => h.registry.getCatalogStatus("host")).toBe("error");
   expect(h.registry.getSnapshot()).toEqual([]);
-});
-
-it("recovers composer plugins on the same connection after the initial catalog fails", async () => {
-  const h = harness();
-  class InterruptedClient extends CatalogClient {
-    override async getPluginCatalog(): Promise<Catalog> {
-      if (this.fetches++ === 0) throw new Error("Interrupted");
-      return this.catalog;
-    }
-  }
-  const client = new InterruptedClient();
-  const stop = h.sync({ client });
-  await expect.poll(() => h.registry.getCatalogStatus("host")).toBe("error");
-  reloadComposerPlugins("host");
-  await expect.poll(() => h.registry.getSnapshot().length).toBe(1);
-  stop();
-  reloadComposerPlugins("host");
-  await Promise.resolve();
-  expect(client.fetches).toBe(2);
 });
 
 it("ignores an old failed request after a new connection loads its catalog", async () => {
