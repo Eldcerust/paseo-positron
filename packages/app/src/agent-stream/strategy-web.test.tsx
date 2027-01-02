@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RetainedPanelActivity } from "@/components/retained-panel";
 import { hydrateStreamState, reduceStreamUpdate, type StreamItem } from "@/types/stream";
 import type { StreamRenderInput, StreamSegmentRenderers, StreamViewportHandle } from "./strategy";
+import * as estimates from "./web-virtualization";
 import { createWebStreamStrategy } from "./strategy-web";
 
 vi.hoisted(() => {
@@ -213,43 +214,50 @@ describe("createWebStreamStrategy", () => {
     document.body.appendChild(container);
     root = createRoot(container);
 
-    act(() => {
-      root?.render(
-        <>
-          {strategy.render({
-            agentId: "agent",
-            segments: {
-              historyVirtualized,
-              historyMounted: [],
-              liveHead: [],
-            },
-            boundary: {
-              hasVirtualizedHistory: true,
-              hasMountedHistory: false,
-              hasLiveHead: false,
-            },
-            renderers: createRenderers(rowRenderCount),
-            listEmptyComponent: null,
-            viewportRef,
-            routeBottomAnchorRequest: null,
-            isAuthoritativeHistoryReady: true,
-            onNearBottomChange: vi.fn(),
-            onNearHistoryStart: vi.fn().mockReturnValue(true),
-            isLoadingOlderHistory: false,
-            hasOlderHistory: false,
-            olderHistoryProgressKey: null,
-            scrollEnabled: true,
-            listStyle: null,
-            baseListContentContainerStyle: null,
-            forwardListContentContainerStyle: null,
-            contentMaxWidth: DEFAULT_CONTENT_MAX_WIDTH,
-          })}
-        </>,
-      );
-    });
+    const estimate = vi.spyOn(estimates, "estimateStreamItemHeight");
+    const renderAgain = () =>
+      act(() => {
+        root?.render(
+          <>
+            {strategy.render({
+              agentId: "agent",
+              segments: {
+                historyVirtualized,
+                historyMounted: [],
+                liveHead: [],
+              },
+              boundary: {
+                hasVirtualizedHistory: true,
+                hasMountedHistory: false,
+                hasLiveHead: false,
+              },
+              renderers: createRenderers(rowRenderCount),
+              listEmptyComponent: null,
+              viewportRef,
+              routeBottomAnchorRequest: null,
+              isAuthoritativeHistoryReady: true,
+              onNearBottomChange: vi.fn(),
+              onNearHistoryStart: vi.fn().mockReturnValue(true),
+              isLoadingOlderHistory: false,
+              hasOlderHistory: false,
+              olderHistoryProgressKey: null,
+              scrollEnabled: true,
+              listStyle: null,
+              baseListContentContainerStyle: null,
+              forwardListContentContainerStyle: null,
+              contentMaxWidth: DEFAULT_CONTENT_MAX_WIDTH,
+            })}
+          </>,
+        );
+      });
 
+    renderAgain();
+    expect(estimate).toHaveBeenCalled();
     expect(rowRenderCount.mock.calls.length).toBeGreaterThan(0);
     expect(rowRenderCount.mock.calls.length).toBeLessThanOrEqual(historyVirtualized.length);
+    estimate.mockClear();
+    renderAgain();
+    expect(estimate).not.toHaveBeenCalled();
   });
 
   it("retains a row's DOM and local state when recent history becomes virtualized", () => {

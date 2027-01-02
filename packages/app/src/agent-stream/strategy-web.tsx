@@ -668,6 +668,12 @@ function WebStreamViewport(props: StreamRenderInput & { isMobileBreakpoint: bool
   // The scroll viewport keeps its width when the reading column changes.
   // Track the effective column width for cached measurements and estimates.
   const contentWidth = readContentWidth();
+  // TanStack invalidates all measurements when the key extractor changes.
+  // Scrolling alone must not re-estimate the entire conversation.
+  const getItemKey = useCallback(
+    (index: number) => historyVirtualized[index]?.id ?? index,
+    [historyVirtualized],
+  );
   const rowVirtualizer = useVirtualizer({
     count: segments.historyVirtualized.length,
     enabled: shouldUseVirtualizer,
@@ -678,7 +684,7 @@ function WebStreamViewport(props: StreamRenderInput & { isMobileBreakpoint: bool
       height: scrollContainerRef.current?.clientHeight ?? 0,
     },
     getScrollElement: () => scrollContainerRef.current,
-    getItemKey: (index: number) => segments.historyVirtualized[index]?.id ?? index,
+    getItemKey,
     estimateSize: (index: number) => {
       const row = segments.historyVirtualized[index];
       const measured = row && measuredRowHeights.current.get(row.id);

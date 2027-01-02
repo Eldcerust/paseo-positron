@@ -1,7 +1,8 @@
 ---
 id: PORT-111
 title: Reduce repeated message rendering during mobile chat scrolling
-status: To Do
+status: In Progress
+updated_date: '2027-01-02T09:56:19Z'
 assignee: []
 created_date: '2027-01-02T09:08:48Z'
 labels: [mobile, performance]
@@ -11,6 +12,9 @@ ordinal: 111000
 workflow_history:
   - at: '2027-01-02T09:08:48Z'
     status: To Do
+  - at: '2027-01-02T09:56:19Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
@@ -29,3 +33,9 @@ Scrolling up and down through the same chat can make every message appear to ren
 ## Investigation notes
 
 Start in `packages/app/src/agent-stream/strategy-web.tsx`. Compare the virtual history rows (overscan 8) with the mounted history and live head. Track stable message IDs through each range change and profile `stream-row.tsx`.
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Stabilized TanStack Virtual 3.13.21 getItemKey while virtual history is unchanged. A Node microbenchmark over 10,000 unchanged rows and 100 setOptions/getTotalSize cycles after warmup counted 1,000,000 extra estimates with a new callback per cycle and zero with a stable callback. This measures estimation work only. Added an unchanged-history regression check. 20 strategy unit tests and 34 browser tests passed. Still need device frame, mount and memory traces on repeated scroll passes.
+<!-- SECTION:NOTES:END -->
