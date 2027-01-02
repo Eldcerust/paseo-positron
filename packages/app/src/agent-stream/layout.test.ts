@@ -756,3 +756,41 @@ describe("layoutStream", () => {
     },
   );
 });
+
+describe.each(["web", "android"] as const)("completed footer on %s", (platform) => {
+  it("reuses unchanged rows across prepends and refreshes copied content after edits", () => {
+    const prompt = userMessage("prompt", 2);
+    const first = assistantMessage("first", 3);
+    const tool = toolCall("tool", 4);
+    const last = { ...assistantMessage("last", 5), messageId: "answer-id" };
+    const next = userMessage("next", 6);
+    const build = (tail: StreamItem[]) =>
+      findLayoutItem(
+        layoutFor({
+          platform,
+          tail,
+          isTurnActive: true,
+          timingIds: [last.id],
+        }),
+        last.id,
+      );
+    const content = (row: StreamLayoutItem) => {
+      const host = row.completedFooter;
+      assert.isNotNull(host);
+      expect(resolveAssistantTurnForkBoundary({ ...host, supportsTimelineCursor: false })).toEqual({
+        boundaryMessageId: "answer-id",
+      });
+      return strategyFor(platform).collectAssistantResponseContent(host.items, host.startIndex);
+    };
+    const tail = [prompt, first, tool, last, next];
+    const before = build(tail);
+    expect(content(before)).toBe("first\n\nlast");
+    const after = build([userMessage("older", 0), assistantMessage("prior", 1), ...tail]);
+    expect(after).toBe(before);
+    const edited = build([prompt, { ...first, text: "changed" }, tool, last, next]);
+    expect(edited).not.toBe(before);
+    expect(content(edited)).toBe("changed\n\nlast");
+    const retimed = findLayoutItem(layoutFor({ platform, tail, isTurnActive: true }), last.id);
+    expect(retimed.completedFooter?.timing).toBeUndefined();
+  });
+});

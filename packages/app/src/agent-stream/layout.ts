@@ -191,10 +191,25 @@ function resolveCompletedFooter(input: {
   if (!source || input.auxiliaryTurnFooter?.itemId === source.item.id) {
     return null;
   }
+  // Copy walks from the source toward earlier rows in the same response.
+  // Keep exactly that span so prepending unrelated turns cannot invalidate
+  // every completed row or retain a previous full history through its footer.
+  let first = source.index;
+  for (;;) {
+    const above = input.strategy.getNeighborIndex(first, "above");
+    if (
+      above < 0 ||
+      above >= source.items.length ||
+      !continuesResponse(source.items[above], source.items[first])
+    )
+      break;
+    first = above;
+  }
+  const start = Math.min(first, source.index);
   return createTurnFooterHost({
     item: source.item,
-    items: source.items,
-    index: source.index,
+    items: source.items.slice(start, Math.max(first, source.index) + 1),
+    index: source.index - start,
     timingByItemId: input.timingByItemId,
   });
 }
@@ -255,10 +270,12 @@ function areTurnFooterHostsEqual(
   if (!left || !right) return false;
   return (
     left.itemId === right.itemId &&
-    left.timing === right.timing &&
+    left.timing?.completedAt.getTime() === right.timing?.completedAt.getTime() &&
+    left.timing?.durationMs === right.timing?.durationMs &&
     left.turnMetrics === right.turnMetrics &&
     left.startIndex === right.startIndex &&
-    left.items === right.items
+    left.items.length === right.items.length &&
+    left.items.every((item, index) => item === right.items[index])
   );
 }
 
