@@ -4,9 +4,9 @@ title: Fix iOS Pill Hub search collapsing behind the keyboard
 status: To Do
 assignee: []
 created_date: '2027-01-02T10:42:13Z'
-updated_date: '2027-01-02T10:43:16Z'
+updated_date: '2027-01-02T11:04:28Z'
 field_updated_at:
-  content: '2027-01-02T10:43:16.823Z'
+  content: '2027-01-02T11:04:28.402Z'
 labels: []
 dependencies: []
 priority: high
@@ -33,4 +33,6 @@ workflow_history:
 
 <!-- SECTION:NOTES:BEGIN -->
 User reports repeated clipping up, down, left and right while searching. This occurs after opening. ToolSearch autofocus expands to 148px with 14px input text. ToolStrip remeasures and scrolls to selection as results change. The shell drops keyboard positioning at visualViewport.scale != 1. Check focus zoom, page offsets, sheet bounds and strip scrollLeft on a common clock without recording query contents. These are hypotheses pending a device trace.
+
+Build 29 uses the visible iOS keyboard viewport to bound tool body height and prevents small-field focus zoom. Browser fixture verified resizing from 540 to 460 and back. Check focus pan on an actual iPhone before closing.
 <!-- SECTION:NOTES:END -->

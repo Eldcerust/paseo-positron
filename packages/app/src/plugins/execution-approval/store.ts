@@ -223,6 +223,14 @@ export class PluginExecutionApprovals {
       return;
     }
     const activeIds = new Set(plugins.map((plugin) => plugin.id));
+    if (this.mobile) {
+      // Log client IDs and decisions only. Never log bundles, chat data or host URLs.
+      console.info("[Plugins] Mobile catalog review", Date.now(), plugins.map((entry) => ({
+        plugin: entry.id,
+        verdict: this.admitCode(serverId, entry.id, entry.clientBundleHash),
+        review: this.review.has(pluginKey(serverId, entry.id)),
+      })));
+    }
     let changed = this.pruneQueue(
       (item) => item.serverId === serverId && !activeIds.has(item.pluginId),
     );
@@ -378,18 +386,17 @@ export class PluginExecutionApprovals {
       }),
     ]);
     if (this.mobile && !loadedBypass) {
-      // Earlier mobile builds stored identical declines for X and explicit blocks.
-      // Offer the original review once for a whole blocked Tools group. Never
-      // remove a denial or admit code without a new affirmative decision.
-      const marker = "@paseo:mobile-tools-review-v1";
-      const tools = ["pill-hub", "shell-yeah", "workspace-links-fork"];
+      // Legacy sheet dismissal recorded a decline for the entire remaining queue.
+      // v1 re-offered only the three Tools clients, leaving other host contributions
+      // blocked. Offer one review for a batch, without changing any saved verdict.
+      const marker = "@paseo:mobile-batch-review-v2";
       try {
         if ((await this.storage.getItem(marker)) === null) {
           await this.storage.setItem(marker, "1");
           for (const [host, entries] of Object.entries(loaded)) {
-            if (tools.every((id) => entries[id] === "declined")) {
-              for (const id of tools) this.review.add(pluginKey(host, id));
-            }
+            const blocked = Object.keys(entries).filter((id) => entries[id] === "declined");
+            if (blocked.length < 2) continue;
+            for (const id of blocked) this.review.add(pluginKey(host, id));
           }
         }
       } catch (error) {

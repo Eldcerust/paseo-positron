@@ -1,5 +1,5 @@
 import { useCallback, type ReactNode, type RefObject } from "react";
-import type { View } from "react-native";
+import { Platform, type View } from "react-native";
 import { MenuSurface, useMenuContext, type MenuSurfaceProps } from "@/components/ui/menu";
 import { ToastApiProvider, type useToast } from "@/contexts/toast-context";
 import type { createPluginClientStateSource } from "./client-state/source";
@@ -57,7 +57,24 @@ type PluginPopoverSurfaceProps = Pick<
  */
 export function PluginPopoverSurface({ scrollable = false, ...props }: PluginPopoverSurfaceProps) {
   return (
-    <MenuSurface {...props} minWidth={280} maxWidth={420} maxHeight={440} scrollable={scrollable} />
+    <>
+      {/* A standalone tool may request the entire 420px popover. Inside the hub
+          it shares that space with padding. Keep the horizontal tab list scrollable. */}
+      {Platform.OS === "web" && props.testID === "paseo-pill-hub" ? (
+        <style>{`
+          [data-testid^="paseo-pill-hub"] [aria-label="Clear and close search"] {
+            min-width: 24px;
+            min-height: 24px;
+            align-items: center;
+            justify-content: center;
+          }
+          [data-testid="paseo-pill-hub"] div[style*="width:"] {
+            max-inline-size: 100%;
+          }
+        `}</style>
+      ) : null}
+      <MenuSurface {...props} minWidth={280} maxWidth={420} maxHeight={440} scrollable={scrollable} />
+    </>
   );
 }
 

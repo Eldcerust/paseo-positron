@@ -8,10 +8,33 @@
   style.textContent = `
     ${track} { overflow-x:auto !important; touch-action:pan-x !important; overscroll-behavior-x:contain; }
     ${hub} ${strip}:has(> [role="tab"]) { touch-action:pan-y !important; user-select:none; -webkit-user-select:none; }
+    /* WKWebView keeps 100dvh at the pre-keyboard height. Use the visible
+       viewport only while the keyboard is present, including after rotation. */
+    html[data-paseo-keyboard=""] ${hub} {
+      --hub-viewport: var(--paseo-height);
+    }
     ${hub} div:has(> div > ${left}) + div {
-      min-height:0 !important; height:clamp(180px, calc(100dvh - 380px), 560px); max-height:100%;
+      min-height:0 !important; height:clamp(64px, min(max(180px, 100dvh - 380px), calc(var(--hub-viewport, 100dvh) * .8 - 150px)), 560px); max-height:100%;
       overflow-y:auto !important; overscroll-behavior-y:contain;
     }`;
+  if (!window.__PASEO_ANDROID__) {
+    // Avoid iOS focus zoom. Keep RN Web's real checkbox, hit target and
+    // checked state. Only restyle its track and thumb inside the tool sheet.
+    style.textContent += `
+      ${hub} :is(input:not([type="checkbox"]), textarea) { font-size: max(16px, 1rem) !important; }
+      ${hub} div:has(> input[role="switch"]) { width: 63px !important; height: 28px !important; }
+      ${hub} div:has(> input[role="switch"]) > div:first-child {
+        height: 100%; border-radius: 14px !important;
+      }
+      ${hub} div:has(> input[role="switch"]) > div:nth-child(2) {
+        width: 35px !important; height: 22px !important; top: 3px;
+        background-color: white !important; border-radius: 11px;
+        margin-inline-start: 3px !important;
+      }
+      ${hub} div:has(> input[role="switch"]:checked) > div:nth-child(2) {
+        margin-inline-start: -38px !important;
+      }`;
+  }
   const mount = () => document.head.append(style);
   if (document.head) mount(); else document.addEventListener('DOMContentLoaded',mount,{once:true});
 

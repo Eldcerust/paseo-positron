@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 const dir=process.env.PILL_HUB_CLIENT_DIR || process.env.HOME+'/paseo-plugins/pill-hub/client/'
 const source=fs.readFileSync(dir+'tool-strip.tsx','utf8').replace(/^import .*Icon.*$/m,'const Icon=()=>null;').replace(/^import .*CONTROL_HEIGHT.*$/m,'const CONTROL_HEIGHT=34;').replace('from "./strip"', 'from "'+dir+'strip.ts"')
 const fixture=`
-import React from 'react';import {createRoot} from 'react-dom/client';
+import {Switch,TextInput} from 'react-native';import React from 'react';import {createRoot} from 'react-dom/client';
 ${source}
 const entries=['Run','Skip','Files','Status','Outline','Progress','History','Settings'].map(label=>({label,title:label,toolId:label,disabled:label==='Skip'}))
 function App(){
@@ -14,6 +14,8 @@ function App(){
  return <View testID="paseo-pill-hub-content">
   <View style={{flexDirection:'row'}}><ToolStrip compact entries={entries} activeId={active} theme={{colors:{}}} onSelect={set}/></View>
   <View style={{minHeight:464}}><View style={{height:1200,flexShrink:0}}><Text>Long content</Text></View></View>
+  <Switch value={active==="Run"} accessibilityLabel="Toggle test" onValueChange={v=>set(v?"Run":"Files")}/>
+  <TextInput accessibilityLabel="Search tools" style={{fontSize:14}}/>
   <ScrollView horizontal testID="composer-track-scroll"><View style={{width:960,height:50}}><Text>Tools</Text></View></ScrollView>
  </View>
 }
@@ -60,4 +62,27 @@ try{
  await drag(260,box.y+15,-150,0)
  const x=await track.evaluate(el=>el.scrollLeft)
  console.log({y,x});assert.ok(y>100 && x>60)
+ const toggle=page.getByRole('switch')
+ for (const checked of [true,false]) {
+   if(await toggle.isChecked()!==checked)await toggle.click()
+   await toggle.evaluate(async el=>{await new Promise(requestAnimationFrame);await Promise.all(el.parentElement.getAnimations({subtree:true}).map(a=>a.finished))})
+   const sizes=await toggle.evaluate(el=>{
+     const [track,thumb]=el.parentElement.children
+     const t=track.getBoundingClientRect(), b=thumb.getBoundingClientRect()
+     return [t.height,b.left-t.left,t.right-b.right,getComputedStyle(thumb).backgroundColor]
+   })
+   assert.deepEqual(sizes,[28,checked?25:3,checked?3:25,'rgb(255, 255, 255)'])
+ }
+ const search=page.getByLabel('Search tools')
+ await search.focus()
+ assert.equal(await search.evaluate(el=>getComputedStyle(el).fontSize),'16px')
+ for(const height of [540,460,540]){
+   const size=await page.evaluate(height=>{
+     const root=document.documentElement
+     root.setAttribute('data-paseo-keyboard','')
+     root.style.setProperty('--paseo-height',height+'px')
+     return document.querySelector('[data-testid=paseo-pill-hub-content]').children[1].clientHeight
+   },height)
+   assert.equal(size,Math.round(height*.8-150))
+ }
 }finally{await browser.close()}

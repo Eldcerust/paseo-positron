@@ -683,6 +683,31 @@ describe("mobile review", () => {
     expect(next.getQueueState().pendingCount).toBe(2);
     expect(next.getDecision("a", "pill-hub")).toBe("declined");
   });
+  it("reaches host contributions skipped by the original three-client recovery", async () => {
+    const storage = storageWith({
+      a: { "pill-hub": boundTo(codeOf("pill-hub")), export: "declined", outline: "declined" },
+      b: { export: "declined" },
+    });
+    storage.values.set("@paseo:mobile-tools-review-v1", "1");
+    const current = new PluginExecutionApprovals(storage, true);
+    await current.load();
+    const catalog = codes("pill-hub", "export", "outline");
+    current.reconcileHostPlugins("a", catalog);
+    current.reconcileHostPlugins("b", codes("export"));
+    expect(current.getQueueState().pendingCount).toBe(2);
+    expect(runs(current, "a", "export")).toBe(false);
+    current.answer(current.getQueueState().current!.id, "approved");
+    expect(runs(current, "a", "export")).toBe(true);
+    expect(runs(current, "b", "export")).toBe(false);
+    current.dismissQueue();
+    expect(runs(current, "a", "outline")).toBe(false);
+    await current.flushPersistence();
+    const next = new PluginExecutionApprovals(storage, true);
+    await next.load();
+    next.reconcileHostPlugins("a", catalog);
+    expect(next.getQueueState().pendingCount).toBe(0);
+  });
+
   it("offers one review for a legacy group without admitting blocked code", async () => {
     const storage = storageWith({
       a: { "pill-hub": "declined", "shell-yeah": "declined", "workspace-links-fork": "declined" },
