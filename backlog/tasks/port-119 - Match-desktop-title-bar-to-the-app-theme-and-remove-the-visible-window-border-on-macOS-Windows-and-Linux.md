@@ -6,10 +6,10 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2027-01-02T12:03:57Z'
-updated_date: '2027-01-02T12:15:33Z'
+updated_date: '2027-01-02T12:46:05Z'
 field_updated_at:
   status: '2027-01-02T12:08:49.115Z'
-  content: '2027-01-02T12:15:33.010Z'
+  content: '2027-01-02T12:46:05.026Z'
 labels: []
 dependencies: []
 type: enhancement
@@ -39,4 +39,6 @@ The desktop window has an unwanted black strip across the top and a visible oute
 
 <!-- SECTION:NOTES:BEGIN -->
 Connected the existing themed header to Tauri for the main UI origin. macOS uses an overlay with native traffic lights. Linux and Windows use the existing custom controls. Release binaries compiled for arm64 macOS and x64 Windows/Linux. Windows linker warned about missing CRT debug symbols. App typecheck, 10 host tests and 4 browser tests passed. Verified the macOS archive checksum, app signature and packaged JS marker. Still need real window screenshots, edge resize, drag, fullscreen and theme switching on all three platforms before closing.
+
+Build 30 screenshot showed macOS traffic lights above the sidebar buttons. Reproduced via AppKit using the Tao 0.37.2 frame calculation. At 985pt and 1280pt widths, changing the vertical inset from 14 to 21 moved the center from 12pt to 19pt below the window top, within half a point of the sidebar icons. Still check the running window, fullscreen transitions and other platforms.
 <!-- SECTION:NOTES:END -->

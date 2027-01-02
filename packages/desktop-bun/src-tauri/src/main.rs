@@ -352,7 +352,9 @@ fn main() {
                 let builder = builder
                     .title_bar_style(tauri::TitleBarStyle::Overlay)
                     .hidden_title(true)
-                    .traffic_light_position(tauri::LogicalPosition::new(12., 14.));
+                    // Tao adds y to the button height. With AppKit’s 9pt bottom inset,
+                    // 21pt places the 14pt buttons on the sidebar’s 19pt centerline.
+                    .traffic_light_position(tauri::LogicalPosition::new(12., 21.));
                 #[cfg(not(target_os = "macos"))]
                 let builder = builder.decorations(false).shadow(false);
                 let _window = builder
