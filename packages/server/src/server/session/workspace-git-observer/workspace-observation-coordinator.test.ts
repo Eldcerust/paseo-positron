@@ -904,6 +904,35 @@ describe("createWorkspaceObservationCoordinator", () => {
     }
   });
 
+  test("only checks shared delivery for incomplete descriptors once per emitted checkout", async () => {
+    const shared = resolve("/repo/shared");
+    const complete = resolve("/repo/complete");
+    const snapshot = makeSnapshot(complete);
+    const h = createHarness({
+      descriptors: [
+        makeDescriptor("complete", complete, {
+          gitRuntime: snapshot.git,
+          githubRuntime: snapshot.forge,
+        }),
+        makeDescriptor("first", shared),
+        makeDescriptor("second", shared),
+      ],
+    });
+    h.runtimeStore.set(snapshot);
+    h.runtimeStore.set(makeSnapshot(shared));
+    const stale = vi.spyOn(h.runtimeStore, "isStale");
+    const get = vi.spyOn(h.runtimeStore, "get");
+    try {
+      await h.coordinator.reconcileNow();
+      expect(h.emittedOneShotCwds).toEqual([shared]);
+      // Planning reads all three descriptors. Only the first shared descriptor needs delivery.
+      expect(stale).toHaveBeenCalledTimes(4);
+      expect(get).toHaveBeenCalledTimes(4);
+    } finally {
+      h.coordinator.dispose();
+    }
+  });
+
   test("emits an already-hydrated shared runtime snapshot to a session whose bootstrap descriptor lacked Git/Forge data without re-running getSnapshot", async () => {
     const sharedCwd = resolve("/repo/shared-hydrated");
     const h = createHarness({

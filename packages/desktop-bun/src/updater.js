@@ -204,7 +204,7 @@ export function createUpdater({
       const response = await fetchImpl(RELEASES, {
         headers: { accept: "application/vnd.github+json", "user-agent": "paseo-bun" },
       });
-      if (!response.ok) throw new Error("Could not read Paseo Bun releases");
+      if (!response.ok) throw new Error("Could not read Paseo Positron releases");
       const update = selectRelease(await response.json(), {
         currentVersion,
         platform,

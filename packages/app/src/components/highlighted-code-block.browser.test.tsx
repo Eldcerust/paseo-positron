@@ -180,3 +180,96 @@ describe("HighlightedCodeBlock lazy engine", () => {
     });
   });
 });
+
+it("recolors unchanged lines after multiline edits and preserves blank lines", async () => {
+  const { ensureHighlightEngineLoaded } = await import("@/utils/highlight-cache");
+  expect(await ensureHighlightEngineLoaded()).toBeTruthy();
+  function renderCode(code: string) {
+    act(() =>
+      root.render(
+        <ToastProvider>
+          <HighlightedCodeBlock
+            code={code}
+            language="ts"
+            inheritedStyles={INHERITED_STYLE}
+            textStyle={TEXT_STYLE}
+            streaming
+          />
+        </ToastProvider>,
+      ),
+    );
+    const block = host.querySelector('[data-paseo-markdown-tag="code"]');
+    expect(block?.textContent).toBe(code);
+    const [token] = findLeafTokenElements(block, "const");
+    return getComputedStyle(token).color;
+  }
+  const initial = renderCode("// first\nconst\n\nx = 1;");
+  const commented = renderCode("/* first\nconst\n\n*/");
+  expect(commented).not.toBe(initial);
+  expect(renderCode("// first\nconst\n\ny = 2;")).toBe(initial);
+});
+
+it("copies highlighted code with whitespace and literal markup intact", async () => {
+  const { ensureHighlightEngineLoaded } = await import("@/utils/highlight-cache");
+  const { createElementClipboardContent, createAssistantSelectionClipboardContent } =
+    await import("@/assistant-selection-copy/content.web");
+  expect(await ensureHighlightEngineLoaded()).toBeTruthy();
+  // Select across the 64-line layout boundary.
+  const code =
+    "// preceding line\n".repeat(63) + 'if (a < b && ok) {\n  return "<b>literal</b>";\n\n}';
+  act(() =>
+    root.render(
+      <ToastProvider>
+        <HighlightedCodeBlock
+          code={code}
+          language="ts"
+          inheritedStyles={INHERITED_STYLE}
+          textStyle={TEXT_STYLE}
+        />
+      </ToastProvider>,
+    ),
+  );
+  expect(createElementClipboardContent(host)?.plainText).toBe("```ts\n" + code + "\n```");
+
+  const block = host.querySelector<HTMLElement>('[data-paseo-markdown-tag="code"]')!;
+  expect(block.innerText).toBe(code);
+  host.dataset.testid = "assistant-message";
+  const selection = window.getSelection()!;
+  const start = findLeafTokenElements(host, "ok")[0].firstChild!;
+  const end = findLeafTokenElements(host, "return")[0].firstChild!;
+  try {
+    selection.setBaseAndExtent(start, 0, end, 6);
+    expect(createAssistantSelectionClipboardContent(selection)?.plainText).toBe("ok) {\n  return");
+  } finally {
+    selection.removeAllRanges();
+  }
+});
+
+it("keeps a trailing newline at a layout boundary without adding an empty row", async () => {
+  const { ensureHighlightEngineLoaded } = await import("@/utils/highlight-cache");
+  expect(await ensureHighlightEngineLoaded()).toBeTruthy();
+  host.style.width = "320px";
+  const lines = Array.from({ length: 64 }, () => "const value = 123;").join("\n");
+  function renderHeight(text: string) {
+    act(() =>
+      root.render(
+        <ToastProvider>
+          <HighlightedCodeBlock
+            code={text + "\n"}
+            language="ts"
+            inheritedStyles={INHERITED_STYLE}
+            textStyle={TEXT_STYLE}
+            streaming
+          />
+        </ToastProvider>,
+      ),
+    );
+    const block = host.querySelector<HTMLElement>('[data-paseo-markdown-tag="code"]')!;
+    expect(block.textContent).toBe(text);
+    return block.offsetHeight;
+  }
+  const height = renderHeight(lines);
+  expect(height).toBeGreaterThan(0);
+  expect(renderHeight(lines + "\n")).toBe(height);
+  expect(renderHeight(lines + "\nnext")).toBeGreaterThan(height);
+});

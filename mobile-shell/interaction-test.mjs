@@ -1,6 +1,6 @@
 import {chromium} from 'playwright-core';
 import assert from 'node:assert/strict';
-const browser=await chromium.launch({executablePath:'/usr/bin/chromium'});
+const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH || (process.platform==='linux'?'/usr/bin/chromium':undefined)});
 try {
  const page=await browser.newPage({hasTouch:true,viewport:{width:390,height:844}});
  await page.setContent('<style>body{margin:0;height:100vh}</style><a data-paseo-link="true" href="https://github.com/example/mobile-build"><span>Download IPA</span></a>');
@@ -37,6 +37,26 @@ try {
  const r=document.body.getBoundingClientRect();return [r.height,r.top];
  },[height,top]);
  assert.deepEqual(rect,[height,top]);
+ const mutations=await page.evaluate(()=>{
+   const observer=new MutationObserver(()=>{});
+   observer.observe(document.documentElement,{attributes:true,attributeFilter:['data-paseo-keyboard','style']});
+   for(let i=0;i<100;i++) visualViewport.dispatchEvent(new Event('resize'));
+   const count=observer.takeRecords().length;
+   observer.disconnect();
+   return count;
+ });
+ assert.equal(mutations,0,"unchanged keyboard geometry should not mutate the DOM");
  }
+ const hiddenLayout=await page.evaluate(()=>{
+   Object.defineProperty(document,'hidden',{value:true,configurable:true});
+   document.dispatchEvent(new Event('visibilitychange'));
+   Object.defineProperty(visualViewport,'height',{value:510,configurable:true});
+   visualViewport.dispatchEvent(new Event('resize'));
+   const hidden=document.documentElement.hasAttribute('data-paseo-keyboard');
+   delete document.hidden;
+   document.dispatchEvent(new Event('visibilitychange'));
+   return [hidden,document.body.getBoundingClientRect().height];
+ });
+ assert.deepEqual(hiddenLayout,[false,510]);
  console.log('Tap, scroll cancellation, long-press URL and viewport simulations passed');
 }finally{await browser.close()}

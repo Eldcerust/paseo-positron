@@ -1,3 +1,4 @@
+import { serializeAgentStreamEvent, type AgentStreamEventPayload } from "../messages.js";
 import { isDeepStrictEqual } from "node:util";
 import { setImmediate } from "node:timers/promises";
 import type { AgentProcessStore } from "./agent-process/agent-process-store.js";
@@ -646,9 +647,14 @@ export type AgentManagerEvent =
       timestamp?: string;
     };
 
-export type AgentSubscriber = (event: AgentManagerEvent) => void;
+export type AgentSubscriber = (
+  event: AgentManagerEvent,
+  streamPayload?: AgentStreamEventPayload | null,
+) => void;
 
 export interface SubscribeOptions {
+  /** Session subscribers share a validated, read-only payload for this dispatch only. */
+  includeStreamPayload?: boolean;
   agentId?: string;
   replayState?: boolean;
   /** Receive events for internal agents too. Off by default for global subscribers. */
@@ -1388,6 +1394,7 @@ function normalizePersistenceForConfig(
 }
 
 interface SubscriptionRecord {
+  includeStreamPayload: boolean;
   callback: AgentSubscriber;
   agentId: string | null;
   includeInternal: boolean;
@@ -1698,7 +1705,7 @@ function persistenceWithHandoffMetadata(
   return {
     ...handle,
     metadata: {
-      ...(handle.metadata ?? {}),
+      ...handle.metadata,
       ...(handoffMetrics ? { handoffMetrics } : {}),
       ...(localGit ? { handoffLocalGit: localGit } : {}),
     },
@@ -2569,6 +2576,7 @@ export class AgentManager {
     const targetAgentId =
       options?.agentId == null ? null : validateAgentId(options.agentId, "subscribe");
     const record: SubscriptionRecord = {
+      includeStreamPayload: options?.includeStreamPayload === true,
       callback,
       agentId: targetAgentId,
       includeInternal: options?.includeInternal === true,
@@ -4167,12 +4175,15 @@ export class AgentManager {
       }
     }
     // Cloud CLIs taking the first prompt on argv share Linux's 128 KiB per-argument limit.
-    const argvLimit =
-      targetSession.provider === "antigravity-cloud"
-        ? 120_000 - 4_096
-        : targetSession.provider === "claude-cloud" || targetSession.provider === "grok-cloud"
-          ? 120_000
-          : null;
+    let argvLimit: number | null = null;
+    if (targetSession.provider === "antigravity-cloud") {
+      argvLimit = 120_000 - 4_096;
+    } else if (
+      targetSession.provider === "claude-cloud" ||
+      targetSession.provider === "grok-cloud"
+    ) {
+      argvLimit = 120_000;
+    }
     if (argvLimit !== null) {
       const userPromptText =
         typeof prompt === "string"
@@ -9242,25 +9253,31 @@ export class AgentManager {
     this.trackBackgroundTask(this.timeline.settled({ agentId }).then(save, () => undefined));
   }
 
+  private async dispatchProviderSubagent(
+    agent: ActiveManagedAgent,
+    event: Extract<AgentStreamEvent, { type: "provider_subagent" }>,
+  ): Promise<void> {
+    const write = this.providerSubagents.apply(agent.id, event.provider, event.event);
+    const starting = event.event.type === "upsert" && event.event.status === "running";
+    if (starting) this.pendingProviderStarts.add(write);
+    let update;
+    try {
+      update = await write;
+      if (update && starting) this.markProviderSubagentRunning(agent.id, event.event.id);
+    } finally {
+      if (starting) this.pendingProviderStarts.delete(write);
+    }
+    if (!update) return;
+    this.publishProviderSubagent(update);
+  }
+
   private async dispatchSessionEvent(
     agent: ActiveManagedAgent,
     event: AgentStreamEvent,
     delivery?: TimelineDelivery,
   ): Promise<void> {
     if (event.type === "provider_subagent") {
-      const write = this.providerSubagents.apply(agent.id, event.provider, event.event);
-      const starting = event.event.type === "upsert" && event.event.status === "running";
-      if (starting) this.pendingProviderStarts.add(write);
-      let update;
-      try {
-        update = await write;
-        if (update && starting) this.markProviderSubagentRunning(agent.id, event.event.id);
-      } finally {
-        if (starting) this.pendingProviderStarts.delete(write);
-      }
-      if (!update) return;
-      this.publishProviderSubagent(update);
-      return;
+      return this.dispatchProviderSubagent(agent, event);
     }
     if (event.type === "process_output_handled") {
       await this.saveHandledOutput(agent.id, event.save);
@@ -10875,6 +10892,7 @@ export class AgentManager {
   }
 
   private dispatch(event: AgentManagerEvent): void {
+    let streamPayload: AgentStreamEventPayload | null | undefined;
     const targetAgentId = this.eventTargetAgentId(event);
     for (const subscriber of this.subscribers) {
       if (subscriber.agentId && targetAgentId !== null && subscriber.agentId !== targetAgentId) {
@@ -10888,7 +10906,13 @@ export class AgentManager {
       ) {
         continue;
       }
-      subscriber.callback(event);
+      if (subscriber.includeStreamPayload && event.type === "agent_stream") {
+        // null is a rejected event. Never retry validation for another session.
+        if (streamPayload === undefined) streamPayload = serializeAgentStreamEvent(event.event);
+        subscriber.callback(event, streamPayload);
+      } else {
+        subscriber.callback(event);
+      }
     }
   }
 
@@ -11034,6 +11058,15 @@ export class AgentManager {
     return this.paseoToolsEnabled && isPaseoToolPolicyEnabled(paseoToolPolicy);
   }
 
+  private resolvePaseoToolsDelivery(
+    wantsTools: boolean,
+    deliversViaNative: boolean,
+  ): PaseoToolsDelivery {
+    if (!wantsTools) return "none";
+    if (deliversViaNative) return "native";
+    return this.mcpBaseUrl !== null ? "http" : "none";
+  }
+
   private resolveSessionToolSupport(options: {
     clientCapabilities: AgentCapabilityFlags;
     paseoToolPolicy: ProviderPaseoToolsPolicy | undefined;
@@ -11059,14 +11092,7 @@ export class AgentManager {
       supportsHttpMcpServers(clientCapabilities) && this.mcpBaseUrl !== null;
     const wantsPaseoTools =
       !isInternal && hasCustomPaseoMcpServer !== true && (generalEnabled || voiceActive);
-    let delivery: PaseoToolsDelivery = "none";
-    if (wantsPaseoTools) {
-      if (deliversViaNative) {
-        delivery = "native";
-      } else if (this.mcpBaseUrl !== null) {
-        delivery = "http";
-      }
-    }
+    const delivery = this.resolvePaseoToolsDelivery(wantsPaseoTools, deliversViaNative);
     const tools =
       isInteractive && !isInternal && generalEnabled && (deliversViaNative || deliversViaHttpMcp);
     const receivesCatalog = tools && delivery !== "none";

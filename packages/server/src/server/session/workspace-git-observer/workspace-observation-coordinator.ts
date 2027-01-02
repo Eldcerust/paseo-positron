@@ -60,7 +60,6 @@ interface ScheduleRetryTimerOptions {
 }
 
 interface ReconcileCandidate extends ActiveWorkspaceCandidate {
-  hasSubscriptionDescriptor: boolean;
   descriptorMissingGitRuntime: boolean;
   descriptorMissingGithubRuntime: boolean;
 }
@@ -505,15 +504,16 @@ export function createWorkspaceObservationCoordinator(
     for (const candidate of candidates) {
       const isBackground = candidate.background;
       const isDirectoryOnly = candidate.workspaceKind === "directory";
-      const missingSubscriptionDescriptor = !candidate.hasSubscriptionDescriptor;
-      if (isBackground || isDirectoryOnly || missingSubscriptionDescriptor) {
+      // Persisted-only candidates also have both missing-runtime flags cleared.
+      const needsRuntime =
+        candidate.descriptorMissingGitRuntime || candidate.descriptorMissingGithubRuntime;
+      if (isBackground || isDirectoryOnly || !needsRuntime) {
         continue;
       }
       const resolvedCwd = resolve(candidate.workspaceDirectory);
       const isExcluded = excludedCwds.has(resolvedCwd);
       const alreadyHandled = emittedThisPass.has(resolvedCwd);
-      const isStale = deps.isRuntimeSnapshotStale(resolvedCwd);
-      if (isExcluded || alreadyHandled || isStale) {
+      if (isExcluded || alreadyHandled || deps.isRuntimeSnapshotStale(resolvedCwd)) {
         continue;
       }
       const runtimeSnapshot = deps.getRuntimeSnapshot(resolvedCwd);
@@ -929,13 +929,11 @@ function mergeSubscriptionDescriptor(
       statusEnteredAt: workspace.statusEnteredAt ?? null,
       updatedAt: workspace.updatedAt ?? null,
       createdAt: workspace.createdAt ?? null,
-      hasSubscriptionDescriptor: true,
       descriptorMissingGitRuntime: missingGitRuntime,
       descriptorMissingGithubRuntime: missingGithubRuntime,
     });
     return;
   }
-  existing.hasSubscriptionDescriptor = true;
   if (missingGitRuntime) {
     existing.descriptorMissingGitRuntime = true;
   }
@@ -964,7 +962,6 @@ function mergePersistedTarget(
   if (!existing) {
     candidatesById.set(target.id, {
       ...target,
-      hasSubscriptionDescriptor: false,
       descriptorMissingGitRuntime: false,
       descriptorMissingGithubRuntime: false,
     });

@@ -2311,11 +2311,7 @@ export function latestWorkspaceActivityMs(workspace: WorkspaceObservationPriorit
   );
 }
 
-/**
- * Orders workspace observation targets so visible, pinned, active, and most
- * recently active workspaces hydrate first instead of oldest-first creation order.
- */
-export function compareWorkspaceObservationPriority(
+export function compareWorkspaceObservationGroup(
   left: WorkspaceObservationPriorityInput,
   right: WorkspaceObservationPriorityInput,
 ): number {
@@ -2332,7 +2328,19 @@ export function compareWorkspaceObservationPriority(
   const rightBucket = right.status
     ? getWorkspaceStateBucketPriority(right.status)
     : DONE_BUCKET_PRIORITY;
-  if (leftBucket !== rightBucket) return leftBucket - rightBucket;
+  return leftBucket - rightBucket;
+}
+
+/**
+ * Orders workspace observation targets so visible, pinned, active, and most
+ * recently active workspaces hydrate first instead of oldest-first creation order.
+ */
+export function compareWorkspaceObservationPriority(
+  left: WorkspaceObservationPriorityInput,
+  right: WorkspaceObservationPriorityInput,
+): number {
+  const groupOrder = compareWorkspaceObservationGroup(left, right);
+  if (groupOrder !== 0) return groupOrder;
 
   const leftActivity = latestWorkspaceActivityMs(left);
   const rightActivity = latestWorkspaceActivityMs(right);

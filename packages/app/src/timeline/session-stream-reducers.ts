@@ -22,6 +22,7 @@ import {
 import { stampTimelineTurnMetrics, type TimelineMetricsEntry } from "@/timeline/turn-metrics";
 import {
   applyStreamEvent,
+  createTailAnchorLookup,
   flushHeadToTail,
   isAwaitingDaemonRow,
   reconcileSplitCompactions,
@@ -861,15 +862,20 @@ export function processTimelineResponse(
       cursorChanged: false,
       older: "unchanged",
       sideEffects: [],
-      acknowledgedClientMessageIds: upsertProjectedRows({
-        tail: currentTail,
-        head: currentHead,
-        rows: materializePage("replace", payload, timelineUnits, []),
-        loadedEndSeq: payload.window.maxSeq,
-        isLoaded: () => true,
-      }).acknowledgedClientMessageIds.filter((clientMessageId) =>
-        sendingClientMessageIds.includes(clientMessageId),
-      ),
+      // A discarded page only needs projection to acknowledge outstanding sends.
+      // Avoid indexing the entire mounted conversation when there are none.
+      acknowledgedClientMessageIds:
+        sendingClientMessageIds.length === 0
+          ? []
+          : upsertProjectedRows({
+              tail: currentTail,
+              head: currentHead,
+              rows: materializePage("replace", payload, timelineUnits, []),
+              loadedEndSeq: payload.window.maxSeq,
+              isLoaded: () => true,
+            }).acknowledgedClientMessageIds.filter((clientMessageId) =>
+              sendingClientMessageIds.includes(clientMessageId),
+            ),
     };
   } else if (payload.mergeWindow === true) {
     timelineResult = applyTimelinePage({
@@ -1167,6 +1173,7 @@ export function processAgentStreamEvent(
 function applyPlacedEvent(
   input: ProcessAgentStreamEventInput,
   placement: Exclude<LiveEventPlacement, { kind: "ahead" }>,
+  tailAnchorLookup?: ReturnType<typeof createTailAnchorLookup>,
 ): ProcessAgentStreamEventOutput {
   if (placement.kind === "loaded") return unchangedByEvent(input);
   const event = input.event;
@@ -1218,6 +1225,7 @@ function applyPlacedEvent(
       timestamp,
       source: "live",
       ...position,
+      tailAnchorLookup,
       contiguousFromSeq: currentCursor?.startSeq,
       isSeqLoaded: (anchorSeq) =>
         currentCursor?.epoch !== epoch || isSeqLoaded(currentCursor, anchorSeq),
@@ -1257,6 +1265,7 @@ export function processAgentStreamEvents(
   let missingAfter: TimelineEnd | null = null;
   const acknowledgedClientMessageIds = new Set<string>();
 
+  const tailAnchorLookup = input.events.length > 1 ? createTailAnchorLookup() : undefined;
   for (const [index, reducerEvent] of input.events.entries()) {
     const placement = placeLiveEvent({ ...reducerEvent, currentCursor: cursor, history });
     if (placement.kind === "ahead") {
@@ -1268,6 +1277,7 @@ export function processAgentStreamEvents(
     const result = applyPlacedEvent(
       { ...reducerEvent, currentTail: tail, currentHead: head, currentCursor: cursor },
       placement,
+      tailAnchorLookup,
     );
 
     tail = result.tail;

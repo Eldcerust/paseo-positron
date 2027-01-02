@@ -90,8 +90,9 @@ export function physicalSocketHasCapacity(
   socket: Pick<BoundedPhysicalSocket, "bufferedAmount">,
   frameBytes: number,
 ): boolean {
-  if (typeof socket.bufferedAmount !== "number") return true;
-  return socket.bufferedAmount + frameBytes <= MAX_PHYSICAL_SOCKET_BUFFERED_BYTES;
+  const buffered = socket.bufferedAmount;
+  if (typeof buffered !== "number") return true;
+  return buffered + frameBytes <= MAX_PHYSICAL_SOCKET_BUFFERED_BYTES;
 }
 
 export function sendBoundedPhysicalFrame(params: {

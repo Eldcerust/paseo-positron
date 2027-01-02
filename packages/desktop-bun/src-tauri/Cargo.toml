@@ -2,7 +2,7 @@
 name = "paseo-bun-desktop"
 version = "0.23.3"
 description = "Paseo desktop: Bun AOT, Elysia and Tauri v2"
-authors = ["Paseo Bun contributors"]
+authors = ["Paseo Positron contributors"]
 edition = "2021"
 license = "Apache-2.0"
 

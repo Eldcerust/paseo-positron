@@ -7,7 +7,9 @@ import { tmpdir } from "os";
 import path from "path";
 import { randomUUID } from "crypto";
 import { z } from "zod";
-import express from "express";
+import bodyParser from "body-parser";
+import { createHttpRouter } from "../http-router.js";
+import type * as httpRouter from "../http-router.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
 import {
@@ -38,8 +40,8 @@ interface AgentMcpServerHandle {
 }
 
 async function startAgentMcpServer(logger: pino.Logger): Promise<AgentMcpServerHandle> {
-  const app = express();
-  app.use(express.json());
+  const app = createHttpRouter();
+  app.use(bodyParser.json());
   const httpServer = createServer(app);
 
   const registryDir = mkdtempSync(path.join(tmpdir(), "agent-mcp-registry-"));
@@ -90,7 +92,10 @@ async function startAgentMcpServer(logger: pino.Logger): Promise<AgentMcpServerH
     return transport;
   };
 
-  const runAgentMcpRequest = async (req: express.Request, res: express.Response): Promise<void> => {
+  const runAgentMcpRequest = async (
+    req: httpRouter.Request,
+    res: httpRouter.Response,
+  ): Promise<void> => {
     try {
       const sessionId = req.header("mcp-session-id");
       let transport = sessionId ? agentMcpTransports.get(sessionId) : undefined;
@@ -130,7 +135,7 @@ async function startAgentMcpServer(logger: pino.Logger): Promise<AgentMcpServerH
     }
   };
 
-  const handleAgentMcpRequest: express.RequestHandler = (req, res) => {
+  const handleAgentMcpRequest: httpRouter.RequestHandler = (req, res) => {
     void runAgentMcpRequest(req, res);
   };
 

@@ -432,6 +432,39 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+test("shares stream validation only within the matching session dispatch", () => {
+  const { manager, cleanup } = createHarness();
+  try {
+    const agentId = AGENT_IDS[0];
+    const options = { agentId, replayState: false, includeStreamPayload: true };
+    const first = vi.fn();
+    const second = vi.fn();
+    const other = vi.fn();
+    const raw = vi.fn();
+    manager.subscribe(first, options);
+    manager.subscribe(second, options);
+    manager.subscribe(other, { ...options, agentId: AGENT_IDS[1] });
+    manager.subscribe(raw, { agentId, replayState: false });
+    const item = { type: "assistant_message" as const, messageId: "m", text: "one" };
+    const event: AgentManagerEvent = { type: "agent_stream", agentId, event: timelineEvent(item) };
+    manager["dispatch"](event);
+    expect(raw).toHaveBeenCalledWith(event);
+    expect(first.mock.calls[0][1]).toMatchObject({ item: { text: "one" } });
+    expect(second.mock.calls[0][1]).toBe(first.mock.calls[0][1]);
+
+    item.text = "two";
+    manager["dispatch"](event);
+    expect(first.mock.calls[1][1]).toMatchObject({ item: { text: "two" } });
+    expect(first.mock.calls[0][1]).toMatchObject({ item: { text: "one" } });
+    manager["dispatch"]({ ...event, event: { type: "invalid" } as unknown as AgentStreamEvent });
+    expect(first.mock.calls[2][1]).toBeNull();
+    expect(second.mock.calls[2][1]).toBeNull();
+    expect(other).not.toHaveBeenCalled();
+  } finally {
+    cleanup();
+  }
+});
+
 describe("live notification turns", () => {
   test.each([
     { sequence: "while idle", agentStarted: false, emptyCycle: false },

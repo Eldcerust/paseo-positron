@@ -5,7 +5,7 @@ import {
 } from "@getpaseo/protocol/agent-state-bucket";
 import type { WorkspaceDescriptorPayload } from "../../messages.js";
 import {
-  compareWorkspaceObservationPriority,
+  compareWorkspaceObservationGroup,
   latestWorkspaceActivityMs,
   type WorkspaceObservationPriorityInput,
 } from "../../workspace-directory.js";
@@ -159,17 +159,6 @@ function compareRecencyDescending(
   return compareCodeUnits(left.id, right.id);
 }
 
-function compareLiveWatchOrder(
-  left: ActiveWorkspaceCandidate,
-  right: ActiveWorkspaceCandidate,
-): number {
-  const priorityOrder = compareWorkspaceObservationPriority(left, right);
-  if (priorityOrder !== 0) {
-    return priorityOrder;
-  }
-  return compareCodeUnits(left.id, right.id);
-}
-
 /**
  * Orders Mode 3 one-shot refresh candidates so the highest-value sidebar rows hydrate first:
  * 1. Workspaces needing a forced post-live-watch flush (just exited running/demanded)
@@ -177,7 +166,7 @@ function compareLiveWatchOrder(
  * 3. Pinned workspaces (`pinnedAt != null`)
  * 4. Recently active and remaining foreground workspaces (descending by `latestWorkspaceActivityMs`)
  */
-export function compareOneShotRefreshPriority(
+function compareRefreshGroup(
   left: ActiveWorkspaceCandidate,
   right: ActiveWorkspaceCandidate,
 ): number {
@@ -205,7 +194,39 @@ export function compareOneShotRefreshPriority(
     return pinnedOrder;
   }
 
-  return compareRecencyDescending(left, right);
+  return 0;
+}
+
+export function compareOneShotRefreshPriority(
+  left: ActiveWorkspaceCandidate,
+  right: ActiveWorkspaceCandidate,
+): number {
+  return compareRefreshGroup(left, right) || compareRecencyDescending(left, right);
+}
+
+function sortCandidates(
+  candidates: ActiveWorkspaceCandidate[],
+  compareGroup: (left: ActiveWorkspaceCandidate, right: ActiveWorkspaceCandidate) => number,
+): void {
+  if (candidates.length < 2) return;
+  if (candidates.length < 64) {
+    candidates.sort(
+      (left, right) => compareGroup(left, right) || compareRecencyDescending(left, right),
+    );
+    return;
+  }
+  // Parse the five possible timestamps once per row instead of once per comparison.
+  const ranked = candidates.map((candidate) => ({
+    candidate,
+    activity: latestWorkspaceActivityMs(candidate),
+  }));
+  ranked.sort(
+    (left, right) =>
+      compareGroup(left.candidate, right.candidate) ||
+      right.activity - left.activity ||
+      compareCodeUnits(left.candidate.id, right.candidate.id),
+  );
+  for (const [index, row] of ranked.entries()) candidates[index] = row.candidate;
 }
 
 /**
@@ -234,11 +255,10 @@ export function planWorkspaceObservation(
     }
     seenIds.add(candidate.id);
 
-    const resolvedCwd = resolve(candidate.workspaceDirectory);
     if (isCandidateDemanded(candidate, demandedWorkspaceIds, demandedCwds)) {
       demanded.push(candidate);
       if (candidate.workspaceKind !== "directory") {
-        liveGitCwds.add(resolvedCwd);
+        liveGitCwds.add(resolve(candidate.workspaceDirectory));
       }
       continue;
     }
@@ -250,7 +270,7 @@ export function planWorkspaceObservation(
     if (isCandidateActivelyRunning(candidate)) {
       running.push(candidate);
       if (candidate.workspaceKind !== "directory") {
-        liveGitCwds.add(resolvedCwd);
+        liveGitCwds.add(resolve(candidate.workspaceDirectory));
       }
       continue;
     }
@@ -268,10 +288,10 @@ export function planWorkspaceObservation(
     }
   }
 
-  demanded.sort(compareLiveWatchOrder);
-  running.sort(compareLiveWatchOrder);
-  openPrCandidates.sort(compareLiveWatchOrder);
-  refreshCandidates.sort(compareOneShotRefreshPriority);
+  sortCandidates(demanded, compareWorkspaceObservationGroup);
+  sortCandidates(running, compareWorkspaceObservationGroup);
+  sortCandidates(openPrCandidates, compareWorkspaceObservationGroup);
+  sortCandidates(refreshCandidates, compareRefreshGroup);
 
   const forgePoll: ActiveWorkspaceCandidate[] = [];
   const polledCwds = new Set<string>();

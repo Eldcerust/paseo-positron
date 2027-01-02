@@ -1,27 +1,18 @@
 #!/usr/bin/env bash
 # Compile md4c + the WASM wrapper to a single self-contained JS file.
 #
-# Prerequisites:
+# Prerequisites: Node with workspace dependencies and Emscripten (tested with 4.0.23).
 #   brew install emscripten    # macOS
 #   # or follow https://emscripten.org/docs/getting_started/downloads.html
 #
 # Usage:
-#   bash packages/core/cpp/wasm/build.sh
+#   bash packages/react-native-enriched-markdown/cpp/wasm/build.sh
 #
 # Output:
+#   packages/react-native-enriched-markdown/lib/module/web/wasm/md4c.js and its map
 #   packages/react-native-enriched-markdown/src/web/wasm/md4c.js
 #
-# NOTE: the committed md4c.js is an artifact, and the docs describe what the
-# *committed* one can do - not what this source can. It was last rebuilt before
-# the Video node type was added, so the shipped parser emits no `Video` node and
-# three doc pages correctly say video does not render on web:
-#   docs/docs/introduction/supported-features.md       (Videos | Web | No)
-#   docs/docs/react-native/guides/web-support.md       ("Not supported on web")
-#   docs/docs/react-native/api-reference/element-structure.md (the video caution)
-# A VideoRenderer, `videoStyle` and the 'Video' type already exist under
-# src/web/, so the day this script is run those three pages flip to wrong at
-# once. Update them in the same commit as the rebuilt artifact.
-
+# Use base64 for a text-only JavaScript artifact, including on newer Emscripten.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -52,7 +43,7 @@ emcc \
   -std=c++17 \
   -Wswitch \
   -s WASM=1 \
-  -s SINGLE_FILE=1 \
+  -s SINGLE_FILE=1 -s SINGLE_FILE_BINARY_ENCODE=0 \
   -s EXPORTED_FUNCTIONS='["_parseMarkdown"]' \
   -s EXPORTED_RUNTIME_METHODS='["ccall","cwrap","UTF8ToString"]' \
   -s ENVIRONMENT='web' \
@@ -68,3 +59,23 @@ emcc \
 rm "$OUT_DIR/md4c.o"
 
 echo "Done → $OUT_DIR/md4c.js"
+
+# The package entry point loads lib/module. Keep it in sync on default builds
+# while allowing OUT_DIR to produce a standalone parser for comparison.
+if [[ "$OUT_DIR" == "$REPO_ROOT/packages/react-native-enriched-markdown/src/web/wasm" ]]; then
+  cd "$CPP_ROOT/.."
+  node --input-type=commonjs <<'NODE'
+const fs = require("node:fs");
+const babel = require("@babel/core");
+const source = "src/web/wasm/md4c.js";
+const target = "lib/module/web/wasm/md4c.js";
+const { code, map } = babel.transformFileSync(source, {
+  babelrc: false,
+  configFile: false,
+  sourceMaps: true,
+  sourceFileName: "../../../" + source,
+});
+fs.writeFileSync(target, code + "\n//# sourceMappingURL=md4c.js.map\n");
+fs.writeFileSync(target + ".map", JSON.stringify(map) + "\n");
+NODE
+fi

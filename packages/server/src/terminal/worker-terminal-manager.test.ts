@@ -287,7 +287,8 @@ function createTrackedTempDir(prefix: string): string {
 }
 
 function createTemporaryHome(): string {
-  return createTrackedTempDir("worker-terminal-manager-home-");
+  // Keep socket paths below the macOS limit even under a long per-user TMPDIR.
+  return createTrackedTempDir("pty-home-");
 }
 const terminalSessions: TerminalSession[] = [];
 
@@ -1763,7 +1764,9 @@ it("keeps the id of a timed-out create until the worker answers for it", async (
   const worker = new FakeTerminalWorker();
   manager = createWorkerTerminalManager({ requestTimeoutMs: 20, worker });
   const options = { id: "terminal-a", cwd: "/workspace", workspaceId: "ws-test" };
+  expect(manager.canReleaseIdleWorker?.()).toBe(true);
   await expect(manager.createTerminal(options)).rejects.toThrow("request timed out");
+  expect(manager.canReleaseIdleWorker?.()).toBe(false);
 
   await expect(manager.createTerminal(options)).rejects.toThrow("terminal_id_in_use");
   expect(worker.sentMessages).toHaveLength(1);
@@ -1771,13 +1774,16 @@ it("keeps the id of a timed-out create until the worker answers for it", async (
   worker.completeCreate();
 
   expect(manager.getTerminal("terminal-a")).toBeDefined();
+  expect(manager.canReleaseIdleWorker?.()).toBe(false);
 });
 
 it("frees the id of a timed-out create once the worker reports that it failed", async () => {
   const worker = new FakeTerminalWorker();
   manager = createWorkerTerminalManager({ requestTimeoutMs: 20, worker });
   const options = { id: "terminal-a", cwd: "/workspace", workspaceId: "ws-test" };
+  expect(manager.canReleaseIdleWorker?.()).toBe(true);
   await expect(manager.createTerminal(options)).rejects.toThrow("request timed out");
+  expect(manager.canReleaseIdleWorker?.()).toBe(false);
   worker.emitWorkerMessage({
     type: "response",
     requestId: worker.sentMessages[0]!.requestId,
@@ -1785,6 +1791,7 @@ it("frees the id of a timed-out create once the worker reports that it failed", 
     error: "command not found",
   });
 
+  expect(manager.canReleaseIdleWorker?.()).toBe(true);
   const retried = manager.createTerminal(options);
   worker.completeCreate();
 
@@ -1893,7 +1900,7 @@ async function leaveWorkerWithTerminal(
   workerPid: number;
   cwd: string;
 }> {
-  const cwd = createTrackedTempDir("worker-terminal-manager-protocol-");
+  const cwd = createTrackedTempDir("pty-proto-");
   const programSocket =
     process.platform === "win32"
       ? `\\\\.\\pipe\\paseo-test-program-${basename(cwd)}`
@@ -3361,7 +3368,7 @@ it("reaps a stranded worker on startup and launches a fresh worker without leaki
       socketPath:
         process.platform === "win32"
           ? `\\\\.\\pipe\\paseo-stranded-${strandedRecordId}`
-          : join(paseoHome, `stranded-${strandedRecordId}.sock`),
+          : join(paseoHome, "stranded.sock"),
       secret: "stranded-secret",
       terminals: [],
     });

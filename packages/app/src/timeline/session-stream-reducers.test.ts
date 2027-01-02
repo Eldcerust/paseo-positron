@@ -1825,6 +1825,34 @@ describe("processTimelineResponse", () => {
     expect(result.acknowledgedClientMessageIds).toEqual(["client-message"]);
   });
 
+  it("discards an unchanged tail without indexing mounted rows when no sends are pending", () => {
+    let cursorReads = 0;
+    const mounted = {
+      ...makeAssistantItem("existing"),
+      get timelineCursor() {
+        cursorReads++;
+        return { epoch: "epoch-1", anchorSeq: 1, seq: 1 };
+      },
+    };
+    const result = processTimelineResponse({
+      ...baseTimelineInput,
+      currentTail: [mounted],
+      currentCursor: { epoch: "epoch-1", startSeq: 1, endSeq: 4 },
+      sendingClientMessageIds: [],
+      payload: {
+        ...baseTimelineInput.payload,
+        direction: "tail",
+        window: { minSeq: 1, maxSeq: 4, nextSeq: 5 },
+        startCursor: { seq: 1 },
+        endCursor: { seq: 4 },
+        entries: [makeTimelineEntry(1, "existing", "assistant_message", 4)],
+      },
+    });
+    expect(result.commit).toBe("discard");
+    expect(result.acknowledgedClientMessageIds).toEqual([]);
+    expect(cursorReads).toBe(0);
+  });
+
   it("acknowledges a submitted prompt from an otherwise unchanged tail snapshot", () => {
     const clientMessageId = "client-message";
     const result = processTimelineResponse({
@@ -7125,6 +7153,38 @@ describe("live updates that name their row", () => {
     expect(result.head).toEqual([
       expect.objectContaining({ id: "settled", text: "Checking the logs.", status: "loading" }),
     ]);
+  });
+
+  it("checks a missing anchor once per batch and still resumes a different mounted anchor", () => {
+    let reads = 0;
+    const mounted = {
+      ...makeAssistantItem("Hi"),
+      get timelineCursor() {
+        reads++;
+        return position(19, 6);
+      },
+    };
+    const miss = processAgentStreamEvents({
+      events: [
+        liveEvent(21, 5, text("assistant_message", "a")),
+        liveEvent(22, 5, text("assistant_message", "b")),
+      ],
+      currentTail: [mounted],
+      currentHead: [],
+      currentCursor: { epoch: "epoch-1", startSeq: 20, endSeq: 20 },
+    });
+    expect(reads).toBe(1);
+    expect(miss.head).toEqual([]);
+    const resumed = processAgentStreamEvents({
+      events: [
+        liveEvent(23, 5, text("assistant_message", "c")),
+        liveEvent(24, 6, text("assistant_message", "!")),
+      ],
+      currentTail: miss.tail,
+      currentHead: [],
+      currentCursor: miss.cursor ?? undefined,
+    });
+    expect(resumed.head).toMatchObject([{ text: "Hi!" }]);
   });
 
   it("leaves an update to unloaded history for the page that holds the row", () => {

@@ -1,4 +1,5 @@
-import { Ajv, type AnySchema, type ErrorObject } from "ajv";
+import type { AnySchema, ErrorObject } from "ajv";
+import { createRequire } from "node:module";
 import {
   InterpretingCompiler,
   type CompiledJsonSchema,
@@ -16,7 +17,13 @@ export {
 } from "./json-schema-interpreter.js";
 
 class AjvCompiler implements JsonSchemaCompiler {
-  private readonly ajv = new Ajv({ allErrors: true, strict: false });
+  private readonly ajv: import("ajv").Ajv;
+
+  constructor() {
+    // Compilation is synchronous. Load Ajv only when this backend is first used.
+    const { Ajv } = createRequire(import.meta.url)("ajv") as typeof import("ajv");
+    this.ajv = new Ajv({ allErrors: true, strict: false });
+  }
 
   compile(schema: unknown): CompiledJsonSchema {
     const validate = this.ajv.compile(schema as AnySchema);

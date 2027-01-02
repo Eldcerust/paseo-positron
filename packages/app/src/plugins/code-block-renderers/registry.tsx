@@ -69,8 +69,8 @@ function PluginCodeBlock({
   children: ReactNode;
 }) {
   const renderCodeBlock = useCallback(
-    () => <FencedCodeBlock code={code} language={language} />,
-    [code, language],
+    () => <FencedCodeBlock code={code} language={language} streaming={phase === "streaming"} />,
+    [code, language, phase],
   );
   return (
     <RenderErrorBoundary

@@ -3196,10 +3196,39 @@ function applyCanonicalUserMessageEvent(params: {
 }
 
 function isRowMounted(items: readonly StreamItem[], { epoch, anchorSeq }: TimelinePosition) {
-  return items.some(
-    ({ timelineCursor }) =>
-      timelineCursor?.epoch === epoch && timelineCursor.anchorSeq === anchorSeq,
-  );
+  for (let i = items.length - 1; i >= 0; i--) {
+    const cursor = items[i].timelineCursor;
+    if (cursor?.epoch === epoch && cursor.anchorSeq === anchorSeq) return true;
+  }
+  return false;
+}
+
+function hasMountedAnchor(
+  head: readonly StreamItem[],
+  tail: readonly StreamItem[],
+  anchor: TimelinePosition,
+  lookupTail = isRowMounted,
+): boolean {
+  return isRowMounted(head, anchor) || lookupTail(tail, anchor);
+}
+
+/** Within one immutable reducer batch, consecutive deltas often refer to the same unloaded row. */
+export function createTailAnchorLookup() {
+  let previousTail: readonly StreamItem[] | undefined;
+  let previousAnchor: TimelinePosition | undefined;
+  let mounted = false;
+  return (tail: readonly StreamItem[], anchor: TimelinePosition) => {
+    if (
+      tail !== previousTail ||
+      anchor.epoch !== previousAnchor?.epoch ||
+      anchor.anchorSeq !== previousAnchor.anchorSeq
+    ) {
+      mounted = isRowMounted(tail, anchor);
+      previousTail = tail;
+      previousAnchor = anchor;
+    }
+    return mounted;
+  };
 }
 
 /**
@@ -3227,6 +3256,7 @@ function getTailItemIdSet(tail: StreamItem[]): Set<string> {
 export function applyStreamEvent(
   params: StreamEventPosition & {
     tail: StreamItem[];
+    tailAnchorLookup?: typeof isRowMounted;
     head: StreamItem[];
     event: AgentStreamEventPayload;
     timestamp: Date;
@@ -3249,7 +3279,7 @@ export function applyStreamEvent(
     position.anchored &&
     position.timelineCursor.anchorSeq < position.timelineCursor.seq &&
     params.isSeqLoaded?.(position.timelineCursor.anchorSeq) === false &&
-    !isRowMounted([...tail, ...head], position.timelineCursor)
+    !hasMountedAnchor(head, tail, position.timelineCursor, params.tailAnchorLookup)
   ) {
     return { tail, head, changedTail: false, changedHead: false };
   }

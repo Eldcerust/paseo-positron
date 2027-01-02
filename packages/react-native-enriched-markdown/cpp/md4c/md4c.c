@@ -6650,6 +6650,8 @@ md_analyze_line(MD_CTX* ctx, OFF beg, OFF* p_end,
                 const MD_LINE_ANALYSIS* pivot_line, MD_LINE_ANALYSIS* line)
 {
     unsigned total_indent = 0;
+    OFF indent_beg = beg;
+    unsigned indent_column = 0;
     int n_parents = 0;
     int n_brothers = 0;
     int n_children = 0;
@@ -6675,6 +6677,8 @@ md_analyze_line(MD_CTX* ctx, OFF beg, OFF* p_end,
             /* Block quote mark. */
             off++;
             total_indent++;
+            indent_beg = off;
+            indent_column = total_indent;
             line->indent = md_line_indentation(ctx, total_indent, off, &off);
             total_indent += line->indent;
 
@@ -6726,6 +6730,22 @@ md_analyze_line(MD_CTX* ctx, OFF beg, OFF* p_end,
                     line->indent -= pivot_line->indent;
                 else
                     line->indent = 0;
+
+                /* Preserve literal indentation inside fenced code. Consume only
+                 * the container and opener columns. A tab crossing that boundary
+                 * leaves a partial indent which must still be emitted as spaces. */
+                if(line->indent > 0) {
+                    unsigned skip_to = total_indent - line->indent;
+                    while(indent_column < skip_to && indent_beg < off) {
+                        if(CH(indent_beg) == _T('\t'))
+                            indent_column = (indent_column + 4) & ~3;
+                        else
+                            indent_column++;
+                        indent_beg++;
+                    }
+                    line->beg = indent_beg;
+                    line->indent = indent_column - skip_to;
+                }
 
                 line->type = MD_LINE_FENCEDCODE;
                 break;
@@ -6965,6 +6985,14 @@ md_analyze_line(MD_CTX* ctx, OFF beg, OFF* p_end,
                 off < ctx->size  &&  ISANYOF2(off, _T('`'), _T('~')))
         {
             if(md_is_opening_code_fence(ctx, off, &off)) {
+                /* A new quote consumed the entire gap after its marker. Only
+                 * one optional space belongs to '>'. The rest indents the
+                 * fence, just as it does on subsequent lines of a quote. */
+                if(n_children > 0) {
+                    const MD_CONTAINER* parent = &ctx->containers[ctx->n_containers - 1];
+                    if(parent->ch == _T('>') && parent->contents_indent > parent->mark_indent + 2)
+                        line->indent = parent->contents_indent - parent->mark_indent - 2;
+                }
                 line->type = MD_LINE_FENCEDCODE;
                 line->data = 1;
                 line->enforce_new_block = true;

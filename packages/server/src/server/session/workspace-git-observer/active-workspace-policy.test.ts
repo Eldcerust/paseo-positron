@@ -1,7 +1,9 @@
 import { resolve } from "node:path";
 import { describe, expect, test } from "vitest";
+import { compareWorkspaceObservationPriority } from "../../workspace-directory.js";
 import type { WorkspaceGitRuntimeSnapshot } from "../../workspace-git-service.js";
 import {
+  compareOneShotRefreshPriority,
   hasOpenPullRequest,
   isSnapshotHydrated,
   planWorkspaceObservation,
@@ -93,6 +95,58 @@ function makeSnapshot(overrides?: TestSnapshotOverrides): WorkspaceGitRuntimeSna
 }
 
 describe("planWorkspaceObservation", () => {
+  test("large live and polling queues keep demand precedence and break ties by ID", () => {
+    const candidates = Array.from({ length: 300 }, (_, i) =>
+      makeCandidate("ws-" + (300 - i), {
+        background: i % 12 === 0,
+        status: i % 3 === 1 ? "running" : "done",
+        hasOpenPullRequest: true,
+        hasHydratedSnapshot: true,
+        pinnedAt: i % 5 === 0 ? isoAt(NOW_MS) : null,
+        updatedAt: i % 2 === 0 ? "invalid" : isoAt(NOW_MS - (i % 7) * DAY_MS),
+        createdAt: null,
+      }),
+    );
+    const group = (offset: number) =>
+      candidates
+        .filter((_, i) => i % 3 === offset)
+        .sort(
+          (a, b) =>
+            compareWorkspaceObservationPriority(a, b) || Number(a.id > b.id) - Number(a.id < b.id),
+        );
+    const demanded = group(0);
+    const plan = planWorkspaceObservation({
+      candidates,
+      demandedWorkspaceIds: new Set(demanded.map((row) => row.id)),
+    });
+    expect(plan.liveWatch).toEqual([...demanded, ...group(1)]);
+    expect(plan.forgePoll).toEqual(group(2));
+    expect(plan.oneShotRefresh).toEqual([]);
+  });
+
+  test("large refresh queues preserve priority, timestamp ties and checkout deduplication", () => {
+    const candidates = Array.from({ length: 180 }, (_, i) =>
+      makeCandidate("ws-" + (180 - i), {
+        workspaceDirectory: "/repo/" + (i % 137) + (i % 2 ? "/src/.." : ""),
+        status: i % 7 === 0 ? "needs_input" : "done",
+        needsForcedRefresh: i % 11 === 0,
+        pinnedAt: i % 5 === 0 ? isoAt(NOW_MS) : null,
+        createdAt: null,
+        updatedAt: i % 3 ? isoAt(NOW_MS - (i % 9) * DAY_MS) : "invalid",
+        lastUserMessageAt: i % 4 ? null : isoAt(NOW_MS - MINUTE_MS),
+      }),
+    );
+    const seen = new Set<string>();
+    const expected = [...candidates].sort(compareOneShotRefreshPriority).filter((candidate) => {
+      const cwd = resolve(candidate.workspaceDirectory);
+      if (seen.has(cwd)) return false;
+      seen.add(cwd);
+      return true;
+    });
+    const plan = planWorkspaceObservation({ candidates, demandedWorkspaceIds: new Set() });
+    expect(plan.oneShotRefresh).toEqual(expected);
+  });
+
   test("never lets pinned workspaces starve running workspaces and orders one-shot refresh as attention -> pinned -> recent -> rest", () => {
     const candidates: ActiveWorkspaceCandidate[] = [];
 

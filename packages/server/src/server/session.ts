@@ -2927,7 +2927,7 @@ export class Session {
     }
 
     this.unsubscribeAgentEvents = this.agentManager.subscribe(
-      (event) => {
+      (event, streamPayload) => {
         if (event.type === "timeline_retirement") {
           this.deliverTimelineRetirement(event, this.rewindInitiators.get(event.agentId)).catch(
             (error) => {
@@ -3022,7 +3022,8 @@ export class Session {
 
         if (event.type === "out_of_band_completed") return;
 
-        const serializedEvent = serializeAgentStreamEvent(event.event);
+        const serializedEvent =
+          streamPayload === undefined ? serializeAgentStreamEvent(event.event) : streamPayload;
         if (!serializedEvent) {
           return;
         }
@@ -3072,7 +3073,7 @@ export class Session {
       },
       // Internal agents flow through so exact-id subscribers and opted-in
       // listings see them; everything else above filters them out.
-      { replayState: false, includeInternal: true },
+      { replayState: false, includeInternal: true, includeStreamPayload: true },
     );
   }
 
@@ -3671,10 +3672,7 @@ export class Session {
     this.emit(message);
   }
 
-  public publishExcludingSource(
-    message: SessionOutboundMessage,
-    excludeSource?: object,
-  ): void {
+  public publishExcludingSource(message: SessionOutboundMessage, excludeSource?: object): void {
     if (!excludeSource) {
       this.emit(message);
       return;
@@ -4551,6 +4549,10 @@ export class Session {
     }
   }
 
+  private sourceLocalEndpoint(source?: object): string | undefined {
+    return source && this.getSourceLocalEndpoint?.(source);
+  }
+
   private dispatchDaemonMessage(
     msg: SessionInboundMessage,
     source?: object,
@@ -4558,7 +4560,7 @@ export class Session {
     switch (msg.type) {
       case "daemon.get_status.request":
         return this.daemonSession.handleGetStatusRequest(msg, {
-          localEndpoint: source && this.getSourceLocalEndpoint?.(source),
+          localEndpoint: this.sourceLocalEndpoint(source),
           usesRelay: this.isSourceOnRelay?.(source) === true,
         });
       case "daemon.relay.set.request":
@@ -4566,10 +4568,7 @@ export class Session {
           usesRelay: this.isSourceOnRelay?.(source) === true,
         });
       case "daemon.tailscale.set.request":
-        return this.daemonSession.handleSetTailscaleRequest(
-          msg,
-          source && this.getSourceLocalEndpoint?.(source),
-        );
+        return this.daemonSession.handleSetTailscaleRequest(msg, this.sourceLocalEndpoint(source));
       case "daemon.clients.list.request":
         return this.daemonSession.handleListClientsRequest(msg, this.delivery);
       case "daemon.get_pairing_offer.request":
@@ -12020,7 +12019,7 @@ export class Session {
     if (!event) return false;
     if (!this.authorization.allowsOutbound(message)) return true;
 
-    let isProjectlessAgent = resolvedAgentProjectless ?? false;
+    let isProjectlessAgent = resolvedAgentProjectless === true;
     const agentId = resolvedAgentProjectless === undefined ? subscribedAgentId(message) : null;
     if (agentId) {
       const state = this.resolveAgentWorkspaceProjectlessState(agentId);

@@ -22,6 +22,7 @@ import {
 } from "@/assistant-selection-copy/markup";
 
 interface HighlightedCodeBlockProps {
+  streaming?: boolean;
   code: string;
   language: string | null | undefined;
   inheritedStyles: TextStyle;
@@ -71,6 +72,7 @@ function stripTerminalFenceNewline(code: string): string {
 export const HighlightedCodeBlock = React.memo(function HighlightedCodeBlock({
   code,
   language,
+  streaming,
   inheritedStyles,
   textStyle,
 }: HighlightedCodeBlockProps) {
@@ -89,7 +91,7 @@ export const HighlightedCodeBlock = React.memo(function HighlightedCodeBlock({
   );
 
   const extension = fenceLanguageToExtension(language);
-  const keyedLines = useKeyedHighlightedLines(renderedCode, extension);
+  const keyedLines = useKeyedHighlightedLines(renderedCode, extension, { streaming });
 
   const { t } = useTranslation();
   const revealsWithoutHover = useRevealsWithoutHover();
@@ -131,19 +133,75 @@ export const HighlightedCodeBlock = React.memo(function HighlightedCodeBlock({
   );
 });
 
+// Keep new tokens from forcing layout of every preceding line. Inline blocks
+// preserve literal newlines in innerText and browser selections.
+const WEB_GROUP_LINES = 64;
+const WEB_GROUP_STYLE = { display: "inline-block", width: "100%", verticalAlign: "top" };
+
 function renderCodeSegments(keyedLines: KeyedLine[]): React.ReactNode[] {
+  if (!isWeb) return renderLines(keyedLines, 0, keyedLines.length);
+  const groups = [];
+  for (let start = 0; start < keyedLines.length; start += WEB_GROUP_LINES) {
+    const end = Math.min(start + WEB_GROUP_LINES, keyedLines.length);
+    // The previous group already ends in a newline. An empty inline block
+    // for the trailing empty line would add another row of height.
+    if (
+      start > 0 &&
+      end === start + 1 &&
+      keyedLines[start].tokens.every(({ token }) => !token.text)
+    ) {
+      break;
+    }
+    groups.push(
+      <span key={start} style={keyedLines.length > WEB_GROUP_LINES ? WEB_GROUP_STYLE : undefined}>
+        {renderLines(keyedLines, start, end)}
+        {end < keyedLines.length ? "\n" : null}
+      </span>,
+    );
+  }
+  return groups;
+}
+
+function renderLines(keyedLines: KeyedLine[], start: number, end: number): React.ReactNode[] {
   const segments: React.ReactNode[] = [];
-  for (let lineIndex = 0; lineIndex < keyedLines.length; lineIndex += 1) {
+  for (let lineIndex = start; lineIndex < end; lineIndex += 1) {
     const line = keyedLines[lineIndex];
-    if (lineIndex > 0) {
-      segments.push(<CodeTextSpan key={`${line.key}-newline`} text={"\n"} />);
+    if (lineIndex > start) {
+      segments.push(isWeb ? "\n" : <CodeTextSpan key={`${line.key}-newline`} text={"\n"} />);
     }
-    for (const { key, token } of line.tokens) {
-      segments.push(<TokenSpan key={`${line.key}-${key}`} token={token} />);
-    }
+    segments.push(<HighlightedLine key={line.key} line={line} />);
   }
   return segments;
 }
+
+// Highlighting a growing block recreates token objects. Earlier lines can also
+// change style when a multiline construct closes, even if the text is identical.
+const HighlightedLine = React.memo(
+  function HighlightedLine({ line }: { line: KeyedLine }) {
+    if (isWeb) {
+      return line.tokens.map(({ key, token }) =>
+        token.style ? (
+          <span key={key} style={syntaxTokenStyleFor(token.style)}>
+            {token.text}
+          </span>
+        ) : (
+          token.text
+        ),
+      );
+    }
+    return line.tokens.map(({ key, token }) => <TokenSpan key={key} token={token} />);
+  },
+  ({ line: previous }, { line: next }) => {
+    if (previous === next) return true;
+    if (previous.tokens.length !== next.tokens.length) return false;
+    for (let i = 0; i < previous.tokens.length; i++) {
+      const a = previous.tokens[i].token;
+      const b = next.tokens[i].token;
+      if (a.text !== b.text || a.style !== b.style) return false;
+    }
+    return true;
+  },
+);
 
 interface TokenSpanProps {
   token: HighlightToken;

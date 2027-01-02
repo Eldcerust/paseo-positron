@@ -369,6 +369,8 @@ function tryFastSettle(open: string): number {
 }
 
 function hasFenceIn(node: Nodes, languages: readonly string[]): boolean {
+  // Inline Markdown can contain code spans, but never a fenced code block.
+  if (node.type === "paragraph" || node.type === "heading" || node.type === "table") return false;
   if (node.type === "code") return languages.includes((node.lang ?? "").toLowerCase());
   return "children" in node && node.children.some((child) => hasFenceIn(child, languages));
 }
@@ -459,6 +461,7 @@ export function createStreamingMarkdownSplitter(
   let cachedHeadProseSinceFence = 0;
   let open: PartRange = { start: 0, end: 0, holdsFence: false };
   let hasDefinitions = false;
+  let openFenceMarker: string | null = null;
   let stuckAtHtml = false;
   let htmlScanEnd = 0;
   let firstKey = FIRST_PROSE_KEY;
@@ -474,6 +477,7 @@ export function createStreamingMarkdownSplitter(
     cachedHeadFences = 0;
     cachedHeadProseSinceFence = 0;
     open = { start: 0, end: 0, holdsFence: false };
+    openFenceMarker = null;
     stuckAtHtml = false;
     htmlScanEnd = 0;
   }
@@ -485,7 +489,16 @@ export function createStreamingMarkdownSplitter(
       reset();
       hasDefinitions = false;
     }
+    const previousLength = completeLines.length;
     completeLines = lines;
+    if (openFenceMarker !== null) {
+      // Only complete lines are appended, so a closer cannot straddle this boundary.
+      if (lines.indexOf(openFenceMarker, previousLength) === -1) {
+        open.end = lines.length;
+        return;
+      }
+      openFenceMarker = null;
+    }
     if (hasDefinitions) return;
     if (isDefaultParser && stuckAtHtml && !open.holdsFence) {
       const mayDefine = lines.indexOf("]:", htmlScanEnd) !== -1;
@@ -549,15 +562,24 @@ export function createStreamingMarkdownSplitter(
       return;
     }
     const mathSpans = findBlockMathSpans(source);
+    // Both block boundaries and math spans arrive in source order.
+    let mathIndex = 0;
     let settled = 0;
     let firstOpenBlock = 0;
     let hitHtml = false;
 
     function rangeTo(end: number, nextBlock: number): PartRange {
-      const blocks = tree.children.slice(firstOpenBlock, nextBlock);
-      const holdsFence = blocks.some((block) => hasFenceIn(block, languages));
+      let holdsFence = false;
+      if (languages.length > 0) {
+        for (let i = firstOpenBlock; i < nextBlock; i++) {
+          if (hasFenceIn(tree.children[i], languages)) {
+            holdsFence = true;
+            break;
+          }
+        }
+      }
       // Blank lines after a fence would be drawn as an empty text view below it.
-      const contentEnd = holdsFence ? blocks.at(-1)!.position!.end.offset! : end;
+      const contentEnd = holdsFence ? tree.children[nextBlock - 1].position!.end.offset! : end;
       return { start: boundary + settled, end: boundary + contentEnd, holdsFence };
     }
 
@@ -583,19 +605,30 @@ export function createStreamingMarkdownSplitter(
       // mdast starts some nodes after their indentation; the next parser needs it too.
       const nextStart = tree.children[index + 1].position!.start.offset!;
       const splitAt = source.lastIndexOf("\n", nextStart - 1) + 1;
-      let crossesMath = false;
-      let insideUnclosedMath = false;
-      for (const span of mathSpans) {
-        if (splitAt > span.start && splitAt < span.end) {
-          crossesMath = true;
-          if (span.end === Number.POSITIVE_INFINITY) insideUnclosedMath = true;
-          break;
-        }
+      while (mathIndex < mathSpans.length && mathSpans[mathIndex].end <= splitAt) {
+        mathIndex++;
       }
-      if (insideUnclosedMath) break;
-      if (!crossesMath) close(splitAt, index + 1);
+      const span = mathSpans[mathIndex];
+      if (span && span.start < splitAt) {
+        if (span.end === Number.POSITIVE_INFINITY) break;
+        continue;
+      }
+      close(splitAt, index + 1);
     }
     open = rangeTo(source.length, tree.children.length);
+    // A single top-level code block cannot change shape until a possible closer arrives.
+    // Containers can end implicitly, so leave nested fences to the parser.
+    if (
+      isDefaultParser &&
+      firstOpenBlock === tree.children.length - 1 &&
+      tree.children[firstOpenBlock].type === "code"
+    ) {
+      const body = source.slice(settled);
+      const marker = /^(?:`{3,}|~{3,})/.exec(body)?.[0];
+      if (marker && !body.includes(marker, marker.length)) {
+        openFenceMarker = marker;
+      }
+    }
     if (isDefaultParser && hitHtml) {
       stuckAtHtml = true;
       htmlScanEnd = boundary + source.length;

@@ -157,6 +157,20 @@ function toBootstrapSnapshot(workspace: WorkspaceDescriptorPayload): BootstrapUp
   };
 }
 
+function recordDelivery(
+  sub: SubscriptionState,
+  workspaceId: string,
+  payload: WorkspaceUpdatePayload,
+): void {
+  // Missing history already suppresses repeat removals. Only project metadata needs to survive.
+  if (payload.kind === "remove" && !payload.emptyProject && !payload.removedProjectId) {
+    sub.lastEmittedByWorkspaceId.delete(workspaceId);
+    return;
+  }
+  sub.lastEmittedByWorkspaceId.set(workspaceId, payload);
+  recordVisibility(sub, payload);
+}
+
 function recordVisibility(sub: SubscriptionState, payload: WorkspaceUpdatePayload): void {
   if (payload.kind === "upsert") {
     if (payload.workspace.projectId) {
@@ -194,8 +208,7 @@ export function createWorkspaceUpdatesService(
       // so interactive RPC handlers (create/open/detach) never wait behind or get overwritten
       // by a draining multi-workspace burst.
       sub.outboundPacedByWorkspaceId.delete(workspaceId);
-      recordVisibility(sub, payload);
-      sub.lastEmittedByWorkspaceId.set(workspaceId, payload);
+      recordDelivery(sub, workspaceId, payload);
       sub.owner.emit({ type: "workspace_update", payload });
       return;
     }
@@ -204,8 +217,7 @@ export function createWorkspaceUpdatesService(
     // workspace ID prevents stale queued frames from overwriting newer state.
     for (const payload of payloads) {
       const workspaceId = updatedWorkspaceId(payload);
-      recordVisibility(sub, payload);
-      sub.lastEmittedByWorkspaceId.set(workspaceId, payload);
+      recordDelivery(sub, workspaceId, payload);
       sub.outboundPacedByWorkspaceId.set(workspaceId, payload);
     }
     if (!sub.outboundPump) {
@@ -495,62 +507,68 @@ export function createWorkspaceUpdatesService(
     );
   }
 
+  async function applyProjectRemoval(
+    sub: SubscriptionState,
+    projectId: string,
+    projectWorkspaceIds: Set<string>,
+  ): Promise<void> {
+    // Archived workspaces can still represent an empty project in this subscription.
+    for (const [workspaceId, update] of sub.lastEmittedByWorkspaceId) {
+      const previousProjectId =
+        update.kind === "upsert" ? update.workspace.projectId : update.emptyProject?.projectId;
+      if (previousProjectId === projectId) {
+        projectWorkspaceIds.add(workspaceId);
+      }
+    }
+    const updateIds = new Set<string>();
+    for (const workspaceId of projectWorkspaceIds) {
+      const lastEmitted = sub.lastEmittedByWorkspaceId.get(workspaceId);
+      if (
+        lastEmitted?.kind === "upsert" ||
+        (lastEmitted?.kind === "remove" && lastEmitted.emptyProject?.projectId === projectId)
+      ) {
+        updateIds.add(workspaceId);
+      }
+    }
+    if (updateIds.size === 0 && sub.visibleEmptyProjectIds.has(projectId)) {
+      updateIds.add(projectId);
+    }
+    if (updateIds.size === 0) return;
+    for (const workspaceId of projectWorkspaceIds) {
+      deps.observation.forgetWorkspace(workspaceId);
+    }
+    await enqueue(sub, updateIds, { removedProjectId: projectId });
+  }
+
+  type ActiveWorkspaces = Awaited<ReturnType<WorkspaceRegistry["listActive"]>>;
+
   async function applyProjectMutationTo(
     sub: SubscriptionState,
     mutation: ProjectMutation,
+    activeWorkspaces: ActiveWorkspaces,
   ): Promise<void> {
-    try {
-      const projectWorkspaceIds = (await deps.workspaceRegistry.listActive())
-        .filter(
-          (workspace) =>
-            workspace.projectId === mutation.projectId &&
-            !deps.workspaceRegistry.isBroadcastDeferred?.(workspace.workspaceId),
-        )
-        .map((workspace) => workspace.workspaceId);
-
-      if (mutation.kind === "remove") {
-        // Archived workspaces can still represent an empty project in this subscription.
-        for (const [workspaceId, update] of sub.lastEmittedByWorkspaceId) {
-          const projectId =
-            update.kind === "upsert" ? update.workspace.projectId : update.emptyProject?.projectId;
-          if (projectId === mutation.projectId && !projectWorkspaceIds.includes(workspaceId)) {
-            projectWorkspaceIds.push(workspaceId);
-          }
-        }
-        const visibleWorkspaceIds = projectWorkspaceIds.filter((workspaceId) => {
-          const lastEmitted = sub.lastEmittedByWorkspaceId.get(workspaceId);
-          return (
-            lastEmitted?.kind === "upsert" ||
-            (lastEmitted?.kind === "remove" &&
-              lastEmitted.emptyProject?.projectId === mutation.projectId)
-          );
-        });
-        let updateIds = visibleWorkspaceIds;
-        if (updateIds.length === 0 && sub.visibleEmptyProjectIds.has(mutation.projectId)) {
-          updateIds = [mutation.projectId];
-        }
-        if (updateIds.length === 0) {
-          return;
-        }
-        for (const workspaceId of projectWorkspaceIds) {
-          deps.observation.forgetWorkspace(workspaceId);
-        }
-        await enqueue(sub, new Set(updateIds), { removedProjectId: mutation.projectId });
-        return;
+    // Deferral can change during delivery. Removal also adds subscription-specific history.
+    const projectWorkspaceIds = new Set<string>();
+    for (const workspace of activeWorkspaces) {
+      if (
+        workspace.projectId === mutation.projectId &&
+        !deps.workspaceRegistry.isBroadcastDeferred?.(workspace.workspaceId)
+      ) {
+        projectWorkspaceIds.add(workspace.workspaceId);
       }
-
-      if (mutation.kind === "archive" || mutation.project?.archivedAt) {
-        for (const workspaceId of projectWorkspaceIds) {
-          deps.observation.forgetWorkspace(workspaceId);
-        }
-      }
-      await enqueue(sub, new Set(projectWorkspaceIds), undefined);
-    } catch (error) {
-      deps.logger.warn(
-        { err: error, projectId: mutation.projectId, mutationKind: mutation.kind },
-        "Failed to apply project mutation to session",
-      );
     }
+
+    if (mutation.kind === "remove") {
+      await applyProjectRemoval(sub, mutation.projectId, projectWorkspaceIds);
+      return;
+    }
+
+    if (mutation.kind === "archive" || mutation.project?.archivedAt) {
+      for (const workspaceId of projectWorkspaceIds) {
+        deps.observation.forgetWorkspace(workspaceId);
+      }
+    }
+    await enqueue(sub, projectWorkspaceIds, undefined);
   }
 
   return {
@@ -584,12 +602,15 @@ export function createWorkspaceUpdatesService(
 
     hasSubscriptions: () => subscriptions.size > 0,
 
-    listSubscribedWorkspaces: () =>
-      Array.from(subscriptions.values()).flatMap((sub) =>
-        Array.from(sub.lastEmittedByWorkspaceId.values()).flatMap((update) =>
-          update.kind === "upsert" ? [update.workspace] : [],
-        ),
-      ),
+    listSubscribedWorkspaces() {
+      const workspaces: WorkspaceDescriptorPayload[] = [];
+      for (const sub of subscriptions.values()) {
+        for (const update of sub.lastEmittedByWorkspaceId.values()) {
+          if (update.kind === "upsert") workspaces.push(update.workspace);
+        }
+      }
+      return workspaces;
+    },
 
     emitForWorkspaceIds,
 
@@ -621,8 +642,28 @@ export function createWorkspaceUpdatesService(
     },
 
     async applyProjectMutation(mutation) {
+      let activeWorkspaces: ActiveWorkspaces | undefined;
       for (const sub of subscriptions.values()) {
-        await applyProjectMutationTo(sub, mutation);
+        // Bootstrap and pending flushes may populate the history during the registry read.
+        if (
+          mutation.kind === "remove" &&
+          !sub.isBootstrapping &&
+          !sub.activeFlush &&
+          !sub.queuedFlush &&
+          sub.lastEmittedByWorkspaceId.size === 0 &&
+          !sub.visibleEmptyProjectIds.has(mutation.projectId)
+        ) {
+          continue;
+        }
+        try {
+          activeWorkspaces ??= await deps.workspaceRegistry.listActive();
+          await applyProjectMutationTo(sub, mutation, activeWorkspaces);
+        } catch (error) {
+          deps.logger.warn(
+            { err: error, projectId: mutation.projectId, mutationKind: mutation.kind },
+            "Failed to apply project mutation to session",
+          );
+        }
       }
     },
 

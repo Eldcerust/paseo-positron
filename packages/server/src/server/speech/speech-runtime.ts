@@ -322,9 +322,7 @@ export interface SpeechService {
   ready: Promise<void>;
 }
 
-function isOpenAiEndpointUsable(
-  site: { apiKey?: string; baseUrl?: string } | undefined,
-): boolean {
+function isOpenAiEndpointUsable(site: { apiKey?: string; baseUrl?: string } | undefined): boolean {
   if (!site) {
     return false;
   }
@@ -680,7 +678,17 @@ export function createSpeechService(
   };
 
   const scheduleMonitor = (): void => {
-    if (stopped || monitorTimeout) {
+    // Match startup behavior once a download or settings change settles.
+    if (
+      stopped ||
+      missingLocalModelIds.length === 0 ||
+      !computeReadinessSnapshot().voiceFeature.enabled
+    ) {
+      if (monitorTimeout) clearTimeout(monitorTimeout);
+      monitorTimeout = null;
+      return;
+    }
+    if (monitorTimeout) {
       return;
     }
     monitorTimeout = setTimeout(() => {
@@ -743,14 +751,12 @@ export function createSpeechService(
       return;
     }
     try {
+      const hadMissingModels = missingLocalModelIds.length > 0;
       await refreshMissingLocalModels();
-      const snapshot = computeReadinessSnapshot();
-      if (
-        snapshot.voiceFeature.enabled &&
-        !snapshot.voiceFeature.available &&
-        missingLocalModelIds.length === 0 &&
-        !backgroundDownloadInProgress
-      ) {
+      if (stopped || !computeReadinessSnapshot().voiceFeature.enabled) return;
+      if (hadMissingModels && missingLocalModelIds.length === 0 && !backgroundDownloadInProgress) {
+        // A manual install can resolve a previous download failure between checks.
+        backgroundDownloadError = null;
         await runReconcile();
       }
 
@@ -776,8 +782,8 @@ export function createSpeechService(
       if (missingLocalModelIds.length > 0) {
         startBackgroundDownload();
       }
-      scheduleMonitor();
     }
+    scheduleMonitor();
   };
 
   const reconfigure = (next: SpeechServiceConfig): void => {

@@ -29,7 +29,7 @@ const desktopVersion = execFileSync(
   ["--version"],
   { encoding: "utf8" },
 );
-if (desktopVersion.trim() !== `Paseo Bun Desktop ${info.version}`)
+if (desktopVersion.trim() !== `Paseo Positron Desktop ${info.version}`)
   throw new Error("Desktop version smoke test failed");
 cpSync(path.join(root, "docs/bun-desktop.md"), path.join(output, "README-desktop.md"));
 if (process.platform === "linux") {
@@ -60,7 +60,7 @@ let archiveRoot = path.join(root, "dist");
 if (process.platform === "darwin") {
   archiveRoot = path.join(root, "dist/desktop-macos");
   rmSync(archiveRoot, { recursive: true, force: true });
-  const contents = path.join(archiveRoot, "paseo-bun/Paseo Bun.app/Contents");
+  const contents = path.join(archiveRoot, "paseo-bun/Paseo Positron.app/Contents");
   mkdirSync(path.join(contents, "Resources"), { recursive: true });
   cpSync(
     path.join(root, "packages/desktop/assets/icon.icns"),
@@ -74,7 +74,7 @@ if (process.platform === "darwin") {
   cpSync(path.join(output, "paseo-bun-desktop"), path.join(contents, "MacOS/paseo-bun-desktop"));
   writeFileSync(
     path.join(contents, "Info.plist"),
-    `<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>CFBundleIconFile</key><string>icon.icns</string><key>CFBundleExecutable</key><string>paseo-bun-desktop</string><key>CFBundleIdentifier</key><string>sh.paseo.bun</string><key>CFBundleName</key><string>Paseo Bun</string><key>CFBundlePackageType</key><string>APPL</string><key>CFBundleShortVersionString</key><string>${info.version}</string><key>CFBundleVersion</key><string>${info.version}</string><key>NSHighResolutionCapable</key><true/></dict></plist>`,
+    `<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>CFBundleIconFile</key><string>icon.icns</string><key>CFBundleExecutable</key><string>paseo-bun-desktop</string><key>CFBundleIdentifier</key><string>sh.paseo.bun</string><key>CFBundleDisplayName</key><string>Paseo Positron</string><key>CFBundleName</key><string>Paseo Positron</string><key>CFBundlePackageType</key><string>APPL</string><key>CFBundleShortVersionString</key><string>${info.version}</string><key>CFBundleVersion</key><string>${info.version}</string><key>NSHighResolutionCapable</key><true/></dict></plist>`,
   );
   run("codesign", ["--force", "--sign", "-", path.dirname(contents)]);
 }

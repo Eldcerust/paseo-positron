@@ -112,3 +112,92 @@ describe("createTerminalWorkerPool", () => {
     expect(stopped).toBe(true);
   });
 });
+
+describe("idle terminal worker retirement", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function setup() {
+    vi.useFakeTimers();
+    const current = createFakeMember();
+    const replacement = createFakeMember();
+    const manager = current.member.manager;
+    let changed = () => {};
+    let live = 0;
+    let busy = false;
+    manager.terminalSessionCount = () => live;
+    manager.canReleaseIdleWorker = () => !busy && live === 0;
+    manager.subscribeTerminalsChanged = (listener) => {
+      changed = () => listener({ cwd: "/work", terminals: [] });
+      return () => {};
+    };
+    const startCurrent = vi.fn(async () => replacement.member);
+    const pool = createTerminalWorkerPool({
+      current: current.member,
+      draining: [],
+      incompatible: null,
+      idleTimeoutMs: 30000,
+      startCurrent,
+      closeAll: async () => {},
+    });
+    return {
+      current,
+      replacement,
+      pool,
+      startCurrent,
+      setLive(count: number) {
+        live = count;
+        changed();
+      },
+      setBusy(value: boolean) {
+        busy = value;
+      },
+    };
+  }
+
+  it("keeps a live terminal and restarts the grace period after a quick reopen", async () => {
+    const { current, setLive, pool, startCurrent } = setup();
+    await vi.advanceTimersByTimeAsync(29000);
+    setLive(1);
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(current.detached()).toBe(false);
+    setLive(0);
+    await vi.advanceTimersByTimeAsync(29999);
+    expect(current.detached()).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(current.answered()).toBe(true);
+    await Promise.all([pool.launchWorker(), pool.launchWorker()]);
+    expect(startCurrent).toHaveBeenCalledTimes(1);
+  });
+
+  it("waits for recovery or outstanding requests to finish", async () => {
+    const { current, setBusy } = setup();
+    setBusy(true);
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(current.detached()).toBe(false);
+    setBusy(false);
+    await vi.advanceTimersByTimeAsync(30000);
+    expect(current.detached()).toBe(true);
+  });
+
+  it("does not detach while create is awaiting a ready worker", async () => {
+    const { current, pool, setLive } = setup();
+    let ready!: (value: boolean) => void;
+    current.member.ready = () =>
+      new Promise((resolve) => {
+        ready = resolve;
+      });
+    current.member.manager.createTerminal = async () => {
+      throw new Error("create failed");
+    };
+    const creation = pool.createTerminal({ cwd: "/work", workspaceId: "workspace" });
+    setLive(0);
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(current.detached()).toBe(false);
+    ready(true);
+    await expect(creation).rejects.toThrow("create failed");
+    await vi.advanceTimersByTimeAsync(30000);
+    expect(current.detached()).toBe(true);
+  });
+});

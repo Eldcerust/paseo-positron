@@ -42,7 +42,7 @@ function loadedDependencies(): DeferredDependency[] {
   );
 }
 
-const report: LazyDependencyReport = { atBoot: [], firstUses: {} };
+const report: LazyDependencyReport = { atBoot: [], outboundValidatorsAtBoot: [], firstUses: {} };
 
 async function firstUse(name: string, run: () => Promise<unknown>): Promise<void> {
   const before = new Set(loadedDependencies());
@@ -77,6 +77,9 @@ const daemon = await createTestPaseoDaemon({
   },
 });
 report.atBoot = loadedDependencies();
+report.outboundValidatorsAtBoot = [...resolvedModuleUrls].filter((url) =>
+  url.includes("/generated/validation/ws-outbound.aot"),
+);
 
 const claude = new ClaudeAgentClient({
   logger,

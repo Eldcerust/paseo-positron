@@ -189,13 +189,17 @@ export function useHighlightEngine({
 export function useKeyedHighlightedLines(
   code: string,
   filename: string | null | undefined,
+  { streaming = false }: { streaming?: boolean } = {},
 ): KeyedLine[] | null {
   const eligible = canHighlightText(code, filename);
   const engine = useHighlightEngine({ enabled: eligible });
   return useMemo(() => {
     if (!engine || !eligible) return null;
+    // Keep only the mounted frame. Caching every prefix would evict settled blocks
+    // and retain both token arrays and keyed lines for the growing message.
+    if (streaming) return engine.highlightCode(code, filename).map(toKeyedLine);
     return highlightEngineLoader.highlightToKeyedLines(code, filename);
-  }, [code, eligible, engine, filename]);
+  }, [code, eligible, engine, filename, streaming]);
 }
 
 export const getHighlightEngine = highlightEngineLoader.getEngine;

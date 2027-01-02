@@ -62,7 +62,7 @@ def validate(root, commit, version):
         raise ValueError("Missing packaged Web UI")
     if probe(root, "paseo-bun") != version.split("-")[0]:
         raise ValueError("CLI version mismatch")
-    if probe(root, "paseo-bun-desktop") != f"Paseo Bun Desktop {version}":
+    if probe(root, "paseo-bun-desktop") != f"Paseo Positron Desktop {version}":
         raise ValueError("Desktop version mismatch")
 
 

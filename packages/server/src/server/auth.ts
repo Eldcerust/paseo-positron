@@ -1,5 +1,5 @@
 import { compare, genSalt, genSaltSync, hash, hashSync } from "bcryptjs";
-import type { RequestHandler } from "express";
+import type { RequestHandler } from "./http-router.js";
 import type { IncomingHttpHeaders } from "node:http";
 import type { HelloRejectedAction, SessionScope } from "@getpaseo/protocol/access";
 import type { JsonValue } from "@getpaseo/protocol/agent-types";

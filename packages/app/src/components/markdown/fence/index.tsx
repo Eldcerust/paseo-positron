@@ -90,21 +90,23 @@ function decodeWebLabel(label: string): string {
   return decodeString(label.replaceAll("\\", "\\\\"));
 }
 
-/** The element that replaces a code block of the surrounding document, or `null` to keep it. */
+/** Resolve the replacement and whether the default block is still growing. */
 export function useRenderedCodeFence({
   code,
   language,
   endsDocument,
   closed,
-}: CodeBlockRendererProps): ReactElement | null {
+}: CodeBlockRendererProps): { rendered: ReactElement | null; streaming: boolean } {
   const registry = useContext(CodeFenceRegistryContext);
   const { inOpenFence, messagePhase } = useContext(CodeFenceDocumentContext);
-  return registry.render({
+  const phase = codeFencePhase({ inOpenFence, endsDocument });
+  const rendered = registry.render({
     // The web engine keeps the final line ending that the other engines' fences never had.
     code: code.replace(/\r?\n$/, ""),
     language: decodeWebLabel(language),
-    phase: codeFencePhase({ inOpenFence, endsDocument }),
+    phase,
     closed,
     messagePhase,
   });
+  return { rendered, streaming: phase === "streaming" };
 }

@@ -3,6 +3,7 @@ import {
   APPLICATION_SOCKET_LEASE_MS,
   ApplicationSocketLease,
   MAX_PHYSICAL_SOCKET_BUFFERED_BYTES,
+  physicalSocketHasCapacity,
   sendBoundedPhysicalFrame,
   sendBoundedPhysicalFrameAndWait,
 } from "./physical-socket.js";
@@ -46,6 +47,18 @@ test("an application ping claims a socket lease", () => {
   expect(lease.listExpired()).toEqual([rawSocket]);
 });
 
+test("each capacity decision samples the socket buffer once and sees subsequent growth", () => {
+  let reads = 0;
+  const socket = {
+    get bufferedAmount() {
+      return MAX_PHYSICAL_SOCKET_BUFFERED_BYTES - 1 + reads++;
+    },
+  };
+  expect(physicalSocketHasCapacity(socket, 1)).toBe(true);
+  expect(physicalSocketHasCapacity(socket, 1)).toBe(false);
+  expect(reads).toBe(2);
+});
+
 test("the shared physical send boundary rejects binary above the hard bound", () => {
   const sent: Array<string | Uint8Array | ArrayBuffer> = [];
   let terminated = false;
@@ -66,6 +79,33 @@ test("the shared physical send boundary rejects binary above the hard bound", ()
   expect(accepted).toBe(false);
   expect(sent).toEqual([]);
   expect(terminated).toBe(true);
+});
+
+test("awaitable sends count UTF-8 bytes and resume when the socket drains", async () => {
+  const sent: string[] = [];
+  let rejected = 0;
+  const socket = {
+    readyState: 1,
+    bufferedAmount: MAX_PHYSICAL_SOCKET_BUFFERED_BYTES - 3,
+    send: (frame: string | Uint8Array | ArrayBuffer, done?: (error?: Error) => void) => {
+      sent.push(String(frame));
+      done?.();
+    },
+  };
+  const send = () =>
+    sendBoundedPhysicalFrameAndWait({
+      socket,
+      frame: "😀",
+      onHighWater: () => {
+        rejected++;
+      },
+    });
+  expect(await send()).toBe(false);
+  expect(sent).toEqual([]);
+  socket.bufferedAmount--;
+  expect(await send()).toBe(true);
+  expect(sent).toEqual(["😀"]);
+  expect(rejected).toBe(1);
 });
 
 test("the awaitable physical send resolves only when that frame send completes", async () => {

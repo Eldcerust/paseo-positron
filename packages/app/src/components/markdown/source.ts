@@ -2260,7 +2260,7 @@ function adaptMarkdownSource(
     !source.includes("![") &&
     !source.includes("||") &&
     !HAS_CHARACTER_REFERENCE.test(source) &&
-    !PIPED_TABLE.test(source) &&
+    !(source.includes("|") && PIPED_TABLE.test(source)) &&
     // A one-column table needs no pipe. Its header gap has only ever been added when the text also
     // held a `&`.
     !hasColonTable &&

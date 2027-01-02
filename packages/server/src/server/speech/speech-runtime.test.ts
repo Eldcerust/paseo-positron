@@ -318,6 +318,78 @@ describe("createSpeechService settings changes", () => {
     initializeLocalSpeechServicesMock.mockReset();
   });
 
+  it.each(["ready", "disabled"])("stops polling once speech is %s", async (state) => {
+    vi.useFakeTimers();
+    const runtime = createSpeechService({
+      logger: pino({ level: "silent" }),
+      speechConfig: dictationOnly,
+    });
+    try {
+      initializeLocalSpeechServicesMock
+        .mockResolvedValueOnce(
+          localSpeech({ dictationStt: null, defaultModelIds: ["parakeet-tdt-0.6b-v2-int8"] }),
+        )
+        .mockResolvedValue(
+          localSpeech({ dictationStt: createStubStt("local"), defaultModelIds: [] }),
+        );
+      runtime.start();
+      await runtime.ready;
+      await vi.advanceTimersByTimeAsync(0);
+      expect(ensureSherpaOnnxModelMock).toHaveBeenCalledOnce();
+      if (state === "disabled") {
+        initializeLocalSpeechServicesMock.mockResolvedValue(
+          localSpeech({ dictationStt: null, defaultModelIds: [] }),
+        );
+        runtime.reconfigure({ speechConfig: nothingEnabled });
+      }
+      await vi.advanceTimersByTimeAsync(6001);
+      expect(runtime.getReadiness().dictation.available).toBe(state === "ready");
+      expect(runtime.getReadiness().dictation.enabled).toBe(state === "ready");
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      await runtime.stop();
+      vi.useRealTimers();
+    }
+  });
+
+  it("recovers when a missing model appears after a failed download", async () => {
+    const { isSherpaOnnxModelInstalled } =
+      await import("./providers/local/sherpa/model-downloader.js");
+    const installed = vi.mocked(isSherpaOnnxModelInstalled);
+    vi.useFakeTimers();
+    const runtime = createSpeechService({
+      logger: pino({ level: "silent" }),
+      speechConfig: dictationOnly,
+    });
+    try {
+      ensureSherpaOnnxModelMock.mockRejectedValueOnce(new Error("offline"));
+      initializeLocalSpeechServicesMock
+        .mockResolvedValueOnce(
+          localSpeech({ dictationStt: null, defaultModelIds: ["parakeet-tdt-0.6b-v2-int8"] }),
+        )
+        .mockResolvedValue(
+          localSpeech({
+            dictationStt: createStubStt("local"),
+            defaultModelIds: ["parakeet-tdt-0.6b-v2-int8"],
+          }),
+        );
+      runtime.start();
+      await runtime.ready;
+      await vi.advanceTimersByTimeAsync(3001);
+      expect(runtime.getReadiness().voiceFeature.reasonCode).toBe("model_download_failed");
+      installed.mockResolvedValue(true);
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(runtime.getReadiness().download.error).toBeNull();
+      expect(runtime.getReadiness().dictation.available).toBe(true);
+      expect(ensureSherpaOnnxModelMock).toHaveBeenCalledOnce();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      installed.mockResolvedValue(false);
+      await runtime.stop();
+      vi.useRealTimers();
+    }
+  });
+
   it("applies new providers without a restart", async () => {
     initializeLocalSpeechServicesMock.mockResolvedValue(
       localSpeech({ dictationStt: createStubStt("dictation-local"), defaultModelIds: [] }),

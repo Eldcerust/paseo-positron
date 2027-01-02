@@ -3,7 +3,9 @@ import { createServer } from "node:http";
 
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import express from "express";
+import bodyParser from "body-parser";
+import { createHttpRouter } from "../../http-router.js";
+import type * as httpRouter from "../../http-router.js";
 import { z } from "zod";
 
 export interface HubActionCall {
@@ -20,8 +22,8 @@ export interface HubActionSink {
 }
 
 export async function startHubActionSink(): Promise<HubActionSink> {
-  const app = express();
-  app.use(express.json());
+  const app = createHttpRouter();
+  app.use(bodyParser.json());
   const httpServer = createServer(app);
   const calls: HubActionCall[] = [];
   const capabilityPath = `/execution/${randomUUID()}/mcp`;
@@ -50,8 +52,8 @@ export async function startHubActionSink(): Promise<HubActionSink> {
 }
 
 async function handleRequest(
-  request: express.Request,
-  response: express.Response,
+  request: httpRouter.Request,
+  response: httpRouter.Response,
   calls: HubActionCall[],
 ): Promise<void> {
   const server = createActionServer(calls);

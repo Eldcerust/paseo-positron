@@ -15,6 +15,21 @@ export const fencedCodeStyles = (theme: Theme) => ({
 const ThemedCodeBlock = withUnistyles(HighlightedCodeBlock);
 
 /** The normal code block of a fence. */
-export function FencedCodeBlock({ code, language }: { code: string; language: string }) {
-  return <ThemedCodeBlock code={code} language={language} uniProps={fencedCodeStyles} />;
+export function FencedCodeBlock({
+  code,
+  language,
+  streaming,
+}: {
+  code: string;
+  language: string;
+  streaming?: boolean;
+}) {
+  return (
+    <ThemedCodeBlock
+      code={code}
+      language={language}
+      streaming={streaming}
+      uniProps={fencedCodeStyles}
+    />
+  );
 }

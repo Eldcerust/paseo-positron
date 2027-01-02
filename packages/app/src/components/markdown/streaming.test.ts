@@ -373,6 +373,42 @@ describe("rendered fences in a streaming message", () => {
   const CODE = "```ts\nconst n = 1;\n```";
 
   /** The parts of a message that streamed `step` characters at a time and then completed. */
+  it("preserves open fence boundaries through body appends, edits and possible closers", () => {
+    const split = createStreamingMarkdownSplitter();
+    const options = { streaming: true, fenceLanguages: ["js"] };
+    const start = "Intro.\n\n~~~~js\r\n";
+    const body = start + "one\r\n\r\n[link]: url\r\n~~~\r\n";
+    const closed = body + "  ~~~~~\r\n";
+    for (const text of [
+      start,
+      start + "one\r\n",
+      body,
+      body + "  ~~~",
+      closed,
+      closed + "\r\nAfter.\r\n",
+      start,
+      start + "edited\n",
+      "Plain.\n\nNext.\n",
+      "> ~~~js\n> nested\n",
+      "> ~~~js\n> nested\n\nOutside.\n",
+    ]) {
+      expect(split(text, options)).toEqual(createStreamingMarkdownSplitter()(text, options));
+    }
+  });
+
+  it("rechecks nested fences when languages change on the same message", () => {
+    const split = createStreamingMarkdownSplitter();
+    const quote = "> ~~~JS\n> code\n> ~~~";
+    const source = "Intro.\n\n" + quote + "\n\nEnd.\n";
+    function fences(languages: string[]) {
+      const { head } = split(source, { streaming: true, fenceLanguages: languages });
+      return head.filter((part) => part.holdsFence).map((part) => part.text);
+    }
+    expect(fences([])).toEqual([]);
+    expect(fences(["js"])).toEqual([quote]);
+    expect(fences([])).toEqual([]);
+  });
+
   function completedParts(source: string, step = 1) {
     const split = createStreamingMarkdownSplitter();
     for (let end = 1; end < source.length; end += step) {
@@ -851,6 +887,16 @@ describe("stabilizeStreamingMarkdown — fences, tables, HTML, and full prefix s
 });
 
 describe("streaming Markdown math safety", () => {
+  it("keeps later equations intact after passing several closed spans", () => {
+    const head = "Intro.\n\n$$\na\n\nb\n$$\n\nMiddle.\n\n\\[\nc\n\nd\n\\]\n\n";
+    const tail = "$$\ne\n\nf\n";
+    expect(splitOnce(head + tail)).toEqual({ head, tail });
+    expect(splitOnce(head + tail + "$$\n\nEnd.\n")).toEqual({
+      head: head + tail + "$$\n\n",
+      tail: "End.\n",
+    });
+  });
+
   it("keeps open multiline $$, \\[, and ```math blocks in the tail without splitting mid-equation", () => {
     const blocks = ["$$\na = 1\n\nb = 2\n", "\\[\na = 1\n\nb = 2\n", "```math\na = 1\n\nb = 2\n"];
     for (const openMath of blocks) {

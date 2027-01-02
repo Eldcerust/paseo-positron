@@ -585,6 +585,46 @@ describe("web Markdown code fence renderers", () => {
     expect(container.textContent).toContain("const n = 1;");
   });
 
+  it("preserves literal tabs in rendered and copied Makefile recipes", async () => {
+    const { createElementClipboardContent } =
+      await import("@/assistant-selection-copy/content.web");
+    const recipe = "all:\n\t@echo done\n\t\t@echo nested";
+    renderMarkdownWithProviders("~~~make\n" + recipe + "\n~~~");
+    const block = container.querySelector('[data-paseo-markdown-tag="code"]');
+    expect(block?.textContent).toBe(recipe);
+    expect(createElementClipboardContent(container)?.plainText).toContain(recipe);
+  });
+
+  it.each([
+    [">  ~~~\n>  x\n>  ~~~", "x"],
+    ["> >   ~~~\n> >   \tx\n> >   ~~~", "\tx"],
+    ["- >  ~~~\n  >   x\n  >  ~~~", " x"],
+    ["> text\n>  ~~~\n>  x\n>  ~~~", "x"],
+    ["> ~~~\n> \tx\n> ~~~", "\tx"],
+    ["- ~~~\n  \tx\n  ~~~", "\tx"],
+    ["  ~~~\n\tx\n  ~~~", "  x"],
+  ])("removes only structural indentation in %j", (source, expected) => {
+    renderMarkdownWithProviders(source);
+    expect(container.querySelector('[data-paseo-markdown-tag="code"]')?.textContent).toBe(expected);
+  });
+
+  it("highlights a growing fence without caching intermediate versions", async () => {
+    const { ensureHighlightEngineLoaded, highlightEngineLoader } =
+      await import("@/utils/highlight-cache");
+    expect(await ensureHighlightEngineLoaded()).toBeTruthy();
+    const cached = vi.spyOn(highlightEngineLoader, "highlightToKeyedLines");
+    onTestFinished(() => cached.mockRestore());
+
+    const code = "const growingFence = 123;";
+    const open = "~~~ts\n" + code + "\n";
+    renderMarkdownWithProviders(open, { streaming: true });
+    expect(container.textContent).toContain(code);
+    expect(cached).not.toHaveBeenCalled();
+
+    renderMarkdownWithProviders(open + "~~~\n", { streaming: true });
+    expect(cached).toHaveBeenCalledWith(code, "ts");
+  });
+
   it("marks only the unclosed fence at the end of a streaming reply as streaming", () => {
     const fences = renderedFences(`${CLOSED}\n\n\`\`\`csv\na,b\n`, { streaming: true });
 
