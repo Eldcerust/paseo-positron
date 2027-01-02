@@ -2,6 +2,6 @@ set -eu
 source ios-env
 clang -target arm64-apple-ios18.0 -isysroot "$SDKROOT" -fobjc-arc -c clipboard.m -o clipboard.o
 clang -target arm64-apple-ios18.0 -isysroot "$SDKROOT" -fobjc-arc -fblocks -c notifications.m -o notifications.o
-app=Payload/PaseoRust.app
+app=Payload/PaseoPositron.app
 mkdir -p "$app"
-/usr/bin/ld64.lld -arch arm64 -platform_version ios 18.0 26.5 -syslibroot "$SDKROOT" -L"$SDKROOT/usr/lib/swift" -rpath /usr/lib/swift -rpath @executable_path/Frameworks -o "$app/PaseoRust" main.o RunController.o -framework ActivityKit clipboard.o notifications.o -framework UserNotifications src-tauri/target/aarch64-apple-ios/release/libapp_lib.a Tauri.o SwiftRs.o ./ios-toolchain/version.o -lSystem -lobjc -lsqlite3 -lc++ -liconv -lz -framework UIKit -framework Foundation -framework CoreFoundation -framework Security -framework WebKit -framework QuartzCore -framework CoreGraphics -framework SystemConfiguration -framework Network -framework CoreServices -dead_strip --error-limit=0
+/usr/bin/ld64.lld -arch arm64 -platform_version ios 18.0 26.5 -syslibroot "$SDKROOT" -L"$SDKROOT/usr/lib/swift" -rpath /usr/lib/swift -rpath @executable_path/Frameworks -o "$app/PaseoPositron" main.o RunController.o -framework ActivityKit clipboard.o notifications.o -framework UserNotifications src-tauri/target/aarch64-apple-ios/release/libapp_lib.a Tauri.o SwiftRs.o ./ios-toolchain/version.o -lSystem -lobjc -lsqlite3 -lc++ -liconv -lz -framework UIKit -framework Foundation -framework CoreFoundation -framework Security -framework WebKit -framework QuartzCore -framework CoreGraphics -framework SystemConfiguration -framework Network -framework CoreServices -dead_strip --error-limit=0
