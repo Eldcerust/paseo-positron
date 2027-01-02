@@ -47,6 +47,7 @@ interface Operation {
   settled: boolean;
   modern: boolean;
   recovering: boolean;
+  receiptTimer?: ReturnType<typeof setTimeout>;
   stopObserving?: () => void;
 }
 
@@ -177,6 +178,7 @@ export class CreationClient {
         ...operation.input,
         subscribe: true,
       });
+      if (operation.settled) return;
       if (result.creation) this.receive(result.creation);
       this.finish(operation, result);
     } catch (error) {
@@ -198,16 +200,36 @@ export class CreationClient {
       operation.snapshot = snapshot;
       for (const observer of operation.observers) this.notify(observer, snapshot);
     }
-    if (operation.recovering && (snapshot.phase === "completed" || snapshot.phase === "failed")) {
-      this.finish(operation, {
-        agent: snapshot.agent,
-        workspace: snapshot.workspace,
-        creation: snapshot,
-        setupSkippedReason: snapshot.setupSkippedReason,
-        error: snapshot.error,
-        errorCode: snapshot.errorCode,
-      });
+    // The request reply carries extra setup fields. Prefer it, but do not leave
+    // a submitted chat waiting indefinitely when only the live receipt arrives.
+    if (
+      !operation.recovering &&
+      snapshot.kind === "workspace" &&
+      snapshot.phase === "completed" &&
+      snapshot.workspace &&
+      snapshot.agent &&
+      !operation.receiptTimer
+    ) {
+      operation.receiptTimer = setTimeout(() => {
+        operation.receiptTimer = undefined;
+        if (operation.snapshot?.revision === snapshot.revision) {
+          this.finishFromReceipt(operation, snapshot);
+        }
+      }, 750);
     }
+    if (operation.recovering && (snapshot.phase === "completed" || snapshot.phase === "failed")) {
+      this.finishFromReceipt(operation, snapshot);
+    }
+  }
+  private finishFromReceipt(operation: Operation, snapshot: CreationSnapshot): void {
+    this.finish(operation, {
+      agent: snapshot.agent,
+      workspace: snapshot.workspace,
+      creation: snapshot,
+      setupSkippedReason: snapshot.setupSkippedReason,
+      error: snapshot.error,
+      errorCode: snapshot.errorCode,
+    });
   }
   reconnect(): void {
     for (const operation of this.operations.values()) {
@@ -235,6 +257,7 @@ export class CreationClient {
   private finish(operation: Operation, result: CreationResult): void {
     if (operation.settled) return;
     operation.settled = true;
+    clearTimeout(operation.receiptTimer);
     operation.stopObserving?.();
     operation.resolve(result);
     operation.observers.clear();
@@ -243,6 +266,7 @@ export class CreationClient {
   private fail(operation: Operation, error: unknown): void {
     if (operation.settled) return;
     operation.settled = true;
+    clearTimeout(operation.receiptTimer);
     operation.stopObserving?.();
     operation.reject(error instanceof Error ? error : new Error(String(error)));
     operation.observers.clear();

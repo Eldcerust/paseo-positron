@@ -23,6 +23,7 @@ import { buildDraftStoreKey } from "@/stores/draft-keys";
 import { useCreateFlowStore } from "@/stores/create-flow-store";
 import type { Agent } from "@/stores/session-store";
 import { useWorkspaceFields } from "@/stores/session-store-hooks";
+import { canObserveCreation } from "./handoff";
 import { useWorkspaceDraftSubmissionStore } from "@/stores/workspace-draft-submission-store";
 import { prepareImageAttachmentsForSend } from "@/attachments/service";
 import { shouldAutoFocusWorkspaceDraftComposer } from "@/screens/workspace/workspace-draft-pane-focus";
@@ -455,7 +456,7 @@ export function WorkspaceDraftComposer({
       });
     },
     onBeforeSubmit: async () => {
-      await composerState.persistFormPreferences();
+      if (!pendingAutoSubmit?.agentCreation) await composerState.persistFormPreferences();
       if (isWeb) {
         (document.activeElement as HTMLElement | null)?.blur?.();
       }
@@ -503,13 +504,15 @@ export function WorkspaceDraftComposer({
     () => (formErrorMessage ? { message: formErrorMessage, dismiss: dismissFormError } : null),
     [dismissFormError, formErrorMessage],
   );
-  const isReadyForPendingAutoSubmit = Boolean(
-    pendingAutoSubmit &&
-    draftInput.isHydrated &&
-    draftWorkingDirectory &&
-    client &&
-    !composerState.isModelLoading,
-  );
+  const isReadyForPendingAutoSubmit =
+    canObserveCreation(pendingAutoSubmit, initialCreateAttempt) ||
+    Boolean(
+      pendingAutoSubmit &&
+      draftInput.isHydrated &&
+      draftWorkingDirectory &&
+      client &&
+      !composerState.isModelLoading,
+    );
   const autoSubmitKeyRef = useRef<string | null>(null);
   useEffect(() => {
     if (!isReadyForPendingAutoSubmit) {
