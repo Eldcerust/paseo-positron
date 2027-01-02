@@ -1,12 +1,13 @@
 ---
 id: PORT-132
 title: Publish Positron Build 32 Rust candidates for desktop and mobile
-status: In Progress
+status: Done
 assignee: []
 created_date: '2027-01-02T14:38:10Z'
-updated_date: '2027-01-02T14:43:04Z'
+updated_date: '2027-01-02T14:43:37Z'
 field_updated_at:
-  content: '2027-01-02T14:43:04.560Z'
+  content: '2027-01-02T14:43:37.432Z'
+  status: '2027-01-02T14:43:37.432Z'
 labels: []
 dependencies: []
 ordinal: 132000
@@ -17,6 +18,10 @@ workflow_history:
     checked: {ac: [2]}
   - at: '2027-01-02T14:43:04Z'
     checked: {ac: [1]}
+  - at: '2027-01-02T14:43:37Z'
+    from: In Progress
+    status: Done
+    checked: {ac: [3]}
 ---
 
 ## Description
@@ -29,7 +34,7 @@ Release PORT-131 on GitHub. Preserve the Android signing certificate, increment 
 <!-- AC:BEGIN -->
 - [x] #1 Verify installation and update from mobile Build 29 on an ARM64 emulator
 - [x] #2 Verify both iOS packages with build number 32 and the Android release APK
-- [ ] #3 Verify GitHub asset digests for both prereleases and keep the previous default
+- [x] #3 Verify GitHub asset digests for both prereleases and keep the previous default
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -42,4 +47,12 @@ e6a97b09d1d993459369bc02b32f90f94ae7be011c73e1c6c189b288c6faab7c  paseo-positron
 b849d0d498e54e13bed0a6f7a8cca293dca8847942689a42b41a4588e4ef5e2d  paseo-positron-android-arm64-0.1.15-build32.apk
 
 An isolated Android 14 ARM64 emulator upgraded Build 29 to 32 in place and preserved the install timestamp. The upgrade and fresh install passed all six WebView Rust checks and all four clipboard routes. The three focused app files passed 63 tests. Five cache tests and the Chromium interaction simulations passed. No production promotion. Physical devices, signed iOS upgrades, live paired-host chat and plugin migration, and native desktop GUI sessions remain unverified.
+
+Mobile Build 32 published at https://github.com/Eldcerust/paseo-positron/releases/tag/positron-mobile-build32 from 62af99913. All ten published asset digests and sizes matched the local files before and after publication. GitHub latest remained positron-0.23.3-preview.2.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Published separate desktop and mobile prereleases. Android installation and upgrade passed on the emulator. Both iOS variants require signing. See the release notes for remaining hardware checks.
+<!-- SECTION:FINAL_SUMMARY:END -->
