@@ -20,12 +20,16 @@
     if (document.hidden) return;
     const root = document.documentElement;
     if (!root) return;
-    if (!viewport || viewport.scale !== 1 || innerHeight - viewport.height < 80) {
+    const height = viewport?.height;
+    if (!height || viewport.scale !== 1 || innerHeight - height < 80) {
       if (root.hasAttribute('data-paseo-keyboard')) root.removeAttribute('data-paseo-keyboard');
       return;
     }
-    root.style.setProperty('--paseo-height', viewport.height + 'px');
-    root.style.setProperty('--paseo-top', viewport.pageTop + 'px');
+    // Read both values before writing styles. WebKit can emit intermediate
+    // resize/scroll pairs as it pans a focused inline field above the keyboard.
+    const top = viewport.pageTop;
+    root.style.setProperty('--paseo-height', height + 'px');
+    root.style.setProperty('--paseo-top', top + 'px');
     root.toggleAttribute('data-paseo-keyboard',true);
   }
   // Android consumes the keyboard and system bars in MainActivity.
@@ -36,9 +40,9 @@
       pending = true;
       requestAnimationFrame(() => { pending = false; layout(); });
     };
-    viewport?.addEventListener('resize', layout);
+    viewport?.addEventListener('resize', refresh);
     viewport?.addEventListener('scroll', refresh);
-    window.addEventListener('resize', layout);
+    window.addEventListener('resize', refresh);
     document.addEventListener('visibilitychange', layout);
     window.addEventListener('scroll', refresh);
     document.addEventListener("DOMContentLoaded",layout,{once:true});

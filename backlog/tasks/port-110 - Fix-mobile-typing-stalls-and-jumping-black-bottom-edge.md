@@ -1,7 +1,8 @@
 ---
 id: PORT-110
 title: Fix mobile typing stalls and jumping black bottom edge
-status: To Do
+status: In Progress
+updated_date: '2027-01-02T09:56:19Z'
 assignee: []
 created_date: '2027-01-02T09:08:48Z'
 labels: [mobile, performance]
@@ -11,6 +12,9 @@ ordinal: 110000
 workflow_history:
   - at: '2027-01-02T09:08:48Z'
     status: To Do
+  - at: '2027-01-02T09:56:19Z'
+    from: To Do
+    status: In Progress
 ---
 
 ## Description
@@ -35,3 +39,9 @@ In `mobile-shell/ios-interactions.js`, resize events immediately update body hei
 The inline question answer field has focus while the main composer is empty. In the first frame the app ends around y=1223 with black below. In the second, the keyboard starts at that same position but the app ends around y=648. Submit overlaps the status bar, the focused field is offscreen and the pills and composer have moved upward together by roughly 575 screenshot pixels.
 
 Reproduce by typing into an inline free-text answer during an active turn. Compare against typing directly in the composer. Record window scrollY, visualViewport height, offsetTop and pageTop, body bounds and focused field bounds during keyboard presentation and dismissal. Check for duplicate viewport compensation. Confirm no gap, status-bar overlap or hidden input. The screenshots establish the displacement, not the cause of the input backlog.
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Batched iOS window and visual viewport resize and scroll handling on the same animation frame. Read height and pageTop before writing body geometry. The mobile interaction test simulates 300 notifications in a burst and verifies a single geometry read and the final position. Chromium passed. Still need WKWebView traces for the inline field and composer, including key-to-paint latency and any gap that persists across frames. Android inset handling is unchanged.
+<!-- SECTION:NOTES:END -->

@@ -31,22 +31,43 @@ try {
    assert.deepEqual(await page.evaluate(()=>links),Array(2).fill(['copy_link_url',url,true]));
  }
  for (const [height,top] of [[515,329],[515,0],[844,0]]) {
- const rect=await page.evaluate(([height,top])=>{
+ const rect=await page.evaluate(async ([height,top])=>{
  Object.defineProperties(visualViewport,{height:{value:height,configurable:true},pageTop:{value:top,configurable:true}});
  visualViewport.dispatchEvent(new Event('resize'));
+ await new Promise(requestAnimationFrame);
  const r=document.body.getBoundingClientRect();return [r.height,r.top];
  },[height,top]);
  assert.deepEqual(rect,[height,top]);
- const mutations=await page.evaluate(()=>{
-   const observer=new MutationObserver(()=>{});
+ const mutations=await page.evaluate(async ()=>{
+   let seen=0;
+   const observer=new MutationObserver(records=>{seen+=records.length});
    observer.observe(document.documentElement,{attributes:true,attributeFilter:['data-paseo-keyboard','style']});
    for(let i=0;i<100;i++) visualViewport.dispatchEvent(new Event('resize'));
-   const count=observer.takeRecords().length;
+   await new Promise(requestAnimationFrame);
+   const count=seen+observer.takeRecords().length;
    observer.disconnect();
    return count;
  });
  assert.equal(mutations,0,"unchanged keyboard geometry should not mutate the DOM");
  }
+ const burst=await page.evaluate(async ()=>{
+   let reads=0;
+   Object.defineProperty(visualViewport,'height',{configurable:true,get(){reads++;return 515}});
+   for(let i=0;i<100;i++){
+     Object.defineProperty(visualViewport,'pageTop',{configurable:true,value:i===99?0:243});
+     visualViewport.dispatchEvent(new Event('resize'));
+     window.dispatchEvent(new Event('resize'));
+     visualViewport.dispatchEvent(new Event('scroll'));
+   }
+   await new Promise(requestAnimationFrame);
+   const rect=document.body.getBoundingClientRect();
+   return [reads,rect.top,rect.height];
+ });
+ assert.deepEqual(burst,[1,0,515]);
+ await page.evaluate(()=>{
+   Object.defineProperty(visualViewport,'height',{configurable:true,value:844});
+   document.dispatchEvent(new Event('visibilitychange'));
+ });
  const hiddenLayout=await page.evaluate(()=>{
    Object.defineProperty(document,'hidden',{value:true,configurable:true});
    document.dispatchEvent(new Event('visibilitychange'));
