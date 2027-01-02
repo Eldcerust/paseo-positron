@@ -206,7 +206,7 @@ mod tests {
 
 fn main() {
     if std::env::args().any(|arg| arg == "--version") {
-        println!("Paseo Bun Desktop {}", env!("CARGO_PKG_VERSION"));
+        println!("Paseo Positron Desktop {}", env!("CARGO_PKG_VERSION"));
         return;
     }
     #[cfg(target_os = "linux")]
@@ -230,7 +230,7 @@ fn main() {
             desktop_log::record("renderer FTL externally configured");
         }
         glib::set_prgname(Some("sh.paseo.bun"));
-        glib::set_application_name("Paseo Bun");
+        glib::set_application_name("Paseo Positron");
     }
     let child: Arc<Mutex<Option<Child>>> = Arc::new(Mutex::new(None));
     let setup_child = child.clone();
@@ -322,7 +322,7 @@ fn main() {
                 let opener = app.handle().clone();
                 let popup_opener = opener.clone();
                 let _window = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
-                    .title("Paseo Bun — AOT + Elysia + Tauri v2")
+                    .title("Paseo Positron")
                     .inner_size(1280.0, 860.0)
                     .min_inner_size(900.0, 600.0)
                     .on_navigation(move |target| {

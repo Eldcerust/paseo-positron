@@ -37,10 +37,10 @@ private let disabledKey = "PaseoLiveActivityOff"
         return "The signed widget identifier does not match the app. Check extension signing."
     }
     guard ActivityAuthorizationInfo().areActivitiesEnabled else {
-        return "Live Activities are disabled by iOS. Check Settings → Apps → Paseo Rust → Live Activities."
+        return "Live Activities are disabled by iOS. Check Settings → Apps → Paseo Positron → Live Activities."
     }
     if action == 3 {
-        if let activity = activities.first { return "ActivityKit · \(activity.activityState) · ID \(activity.id.prefix(8)). If missing, search for Paseo Launcher in the Home Screen widget gallery." }
+        if let activity = activities.first { return "ActivityKit · \(activity.activityState) · ID \(activity.id.prefix(8)). If missing, search for Paseo Positron Launcher in the Home Screen widget gallery." }
         return lastError ?? "No active session. Tap Start to try ActivityKit now."
     }
     let now = Date()
@@ -48,22 +48,22 @@ private let disabledKey = "PaseoLiveActivityOff"
                                   staleDate: now.addingTimeInterval(75))
     if action == 1 {
         guard UIApplication.shared.applicationState == .active else {
-            return "Return to Paseo and tap Start again."
+            return "Return to Paseo Positron and tap Start again."
         }
         // Do not recycle an ActivityKit record whose UI failed to appear.
         for old in activities { await old.end(nil, dismissalPolicy: .immediate) }
     } else if let activity = activities.first {
         started = true
         await activity.update(content)
-        return "ActivityKit · \(activity.activityState) · ID \(activity.id.prefix(8)). If missing, search for Paseo Launcher in the Home Screen widget gallery."
+        return "ActivityKit · \(activity.activityState) · ID \(activity.id.prefix(8)). If missing, search for Paseo Positron Launcher in the Home Screen widget gallery."
     }
     if started { return "Activity dismissed. Tap Start to show it again." }
-    if UIApplication.shared.applicationState != .active { return "Waiting for Paseo to return to the foreground." }
+    if UIApplication.shared.applicationState != .active { return "Waiting for Paseo Positron to return to the foreground." }
     do {
         let activity = try Activity.request(attributes: PaseoRun(), content: content, pushType: nil)
         started = true
         lastError = nil
-        return "ActivityKit · \(activity.activityState) · ID \(activity.id.prefix(8)). If missing, search for Paseo Launcher in the Home Screen widget gallery."
+        return "ActivityKit · \(activity.activityState) · ID \(activity.id.prefix(8)). If missing, search for Paseo Positron Launcher in the Home Screen widget gallery."
     } catch {
         let failure = error as NSError
         let message = "ActivityKit failed (\(failure.domain) \(failure.code)) — \(error.localizedDescription) · \(error)"

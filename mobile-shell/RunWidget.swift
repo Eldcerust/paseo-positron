@@ -3,7 +3,7 @@ import WidgetKit
 import ActivityKit
 
 private func label(_ context: ActivityViewContext<PaseoRun>) -> String {
-    if context.isStale { return "Open Paseo to refresh" }
+    if context.isStale { return "Open Paseo Positron to refresh" }
     let count = context.state.count
     if count < 0 { return "Waiting for session data" }
     if count == 0 { return "Connected · Idle" }
@@ -16,7 +16,7 @@ struct RunWidget: Widget {
             HStack(spacing: 14) {
                 Image(systemName: "terminal.fill").font(.title).foregroundStyle(.mint)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Paseo").font(.headline)
+                    Text("Paseo Positron").font(.headline)
                     Text(label(context)).font(.subheadline)
                 }
                 Spacer()
@@ -27,7 +27,7 @@ struct RunWidget: Widget {
             }.padding()
         } dynamicIsland: { context in
             DynamicIsland {
-                DynamicIslandExpandedRegion(.leading) { Label("Paseo", systemImage: "terminal.fill") }
+                DynamicIslandExpandedRegion(.leading) { Label("Paseo Positron", systemImage: "terminal.fill") }
                 DynamicIslandExpandedRegion(.trailing) { Text(context.state.checked, style: .time) }
                 DynamicIslandExpandedRegion(.bottom) { Text(label(context)) }
             } compactLeading: {
@@ -61,13 +61,13 @@ struct LauncherWidget: Widget {
             VStack(alignment: .leading, spacing: 8) {
                 Image(systemName: "terminal.fill").font(.largeTitle).foregroundStyle(.mint)
                 Spacer()
-                Text("Paseo").font(.title2.bold())
+                Text("Paseo Positron").font(.title2.bold())
                 Text("Open chats").font(.caption).foregroundStyle(.secondary)
             }.frame(maxWidth: .infinity, alignment: .leading)
              .containerBackground(.fill.tertiary, for: .widget)
         }
-        .configurationDisplayName("Paseo Launcher")
-        .description("Open Paseo from your Home Screen.")
+        .configurationDisplayName("Paseo Positron Launcher")
+        .description("Open Paseo Positron from your Home Screen.")
         .supportedFamilies([.systemSmall])
     }
 }

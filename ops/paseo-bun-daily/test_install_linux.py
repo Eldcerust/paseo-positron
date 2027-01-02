@@ -18,7 +18,7 @@ class LinuxInstallTest(unittest.TestCase):
         self.enterContext(patch.object(installer, "OPT", self.opt))
         self.probe = self.enterContext(patch.object(
             installer, "probe", side_effect=lambda _, binary:
-            "0.23.0" if binary == "paseo-bun" else "Paseo Bun Desktop 0.23.0"
+            "0.23.0" if binary == "paseo-bun" else "Paseo Positron Desktop 0.23.0"
         ))
         self.old = self.opt / ("paseo-bun-0.23.0-" + "a" * 9)
         self.bundle(self.old, "a" * 40)

@@ -2,7 +2,7 @@ set -eu
 cd ./ios-toolchain
 source ./env
 cd - >/dev/null
-ext=Payload/PaseoRust.app/PlugIns/PaseoRuns.appex
+ext=Payload/PaseoPositron.app/PlugIns/PaseoRuns.appex
 mkdir -p "$ext"
 compile_run() {
  swiftc "${flags[@]}" -parse-as-library -O -whole-module-optimization -emit-object -module-name PaseoRuns Run.swift "$@"

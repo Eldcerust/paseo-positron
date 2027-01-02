@@ -1,6 +1,6 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
-  "productName": "paseo-rust-ios",
+  "productName": "Paseo Positron",
   "version": "0.1.15",
   "identifier": "sh.paseo.rust",
   "build": {
@@ -11,7 +11,7 @@
   "app": {
     "windows": [
       {
-        "title": "paseo-rust-ios",
+        "title": "Paseo Positron",
         "create": false,
         "width": 800,
         "height": 600,

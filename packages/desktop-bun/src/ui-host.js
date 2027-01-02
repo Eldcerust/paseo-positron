@@ -459,7 +459,7 @@ export function createUiHost({
   allowedHosts.add(`localhost:${server.port}`);
   allowedOrigins.add(`http://127.0.0.1:${server.port}`);
   allowedOrigins.add(`http://localhost:${server.port}`);
-  const hint = { listen: `127.0.0.1:${server.port}`, useTls: false, label: "Paseo Bun" };
+  const hint = { listen: `127.0.0.1:${server.port}`, useTls: false, label: "Paseo Positron" };
   indexScript = `<script>${MATCH_MEDIA_CACHE}window.__PASEO_INITIAL_DAEMON_CONNECTION__=${JSON.stringify(hint)};window.__PASEO_LOCAL_DAEMON_SERVER_ID__=${identity};window.__PASEO_BUN_DESKTOP__=true</script>`;
   return {
     server,

@@ -24,7 +24,7 @@ swift_module() {
 }
 swift_module SwiftRs swift-rs/src-swift
 swift_module Tauri "${CARGO_HOME:-$HOME/.cargo}"/registry/src/*/tauri-2.13.1/mobile/ios-api/Sources/Tauri
-app=Payload/PaseoRust.app
+app=Payload/PaseoPositron.app
 widget=$app/PlugIns/PaseoRuns.appex
 mkdir -p "$widget"
 xcrun swiftc "${flags[@]}" -application-extension Run.swift RunWidget.swift -module-name PaseoRuns -o "$widget/PaseoRuns" -Xlinker -rpath -Xlinker @executable_path/../../Frameworks
@@ -32,11 +32,11 @@ xcrun swiftc "${flags[@]}" -emit-object -module-name PaseoRuns Run.swift RunCont
 for src in main.c clipboard.m notifications.m; do
   xcrun clang -target "$target" -isysroot "$sdk" -fobjc-arc -fblocks -c "$src" -o "${src%.*}.o"
 done
-xcrun swiftc -sdk "$sdk" -target "$target" -o "$app/PaseoRust" main.o RunController.o clipboard.o notifications.o \
+xcrun swiftc -sdk "$sdk" -target "$target" -o "$app/PaseoPositron" main.o RunController.o clipboard.o notifications.o \
   "$CARGO_TARGET_DIR/aarch64-apple-ios/release/libapp_lib.a" Tauri.o SwiftRs.o \
   -lsqlite3 -lc++ -liconv -lz -framework UIKit -framework Foundation -framework Security \
   -framework WebKit -framework QuartzCore -framework CoreGraphics -framework SystemConfiguration \
   -framework Network -framework CoreServices -Xlinker -dead_strip
-xcrun lipo -verify_arch arm64 "$app/PaseoRust"
+xcrun lipo -verify_arch arm64 "$app/PaseoPositron"
 xcrun lipo -verify_arch arm64 "$widget/PaseoRuns"
 python3 package.py

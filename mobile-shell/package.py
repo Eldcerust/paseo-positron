@@ -2,15 +2,15 @@ import json
 import os
 import subprocess,plistlib,zipfile,stat,hashlib
 from pathlib import Path
-app=Path('Payload/PaseoRust.app')
-exe=app/'PaseoRust'
+app=Path('Payload/PaseoPositron.app')
+exe=app/'PaseoPositron'
 assert exe.stat().st_size>9_000_000
-info=dict(CFBundleIdentifier='sh.paseo.rust',CFBundleName='paseo-rust-ios',CFBundleDisplayName='Paseo Rust',CFBundlePackageType='APPL',CFBundleExecutable=exe.name,CFBundleVersion='16',CFBundleShortVersionString=json.loads(Path('src-tauri/tauri.conf.json').read_text())['version'],CFBundleDevelopmentRegion='en',MinimumOSVersion='18.0',UIDeviceFamily=[1,2],CFBundleSupportedPlatforms=['iPhoneOS'],LSRequiresIPhoneOS=True,DTPlatformName='iphoneos',DTSDKName='iphoneos26.5',UILaunchScreen={},CFBundleIconFiles=['Icon60','Icon76','Icon83.5'],NSLocalNetworkUsageDescription='Connect to your Paseo daemon on the local network.',NSMicrophoneUsageDescription='Record voice commands in Paseo.',NSCameraUsageDescription='Scan a Paseo pairing code.',NSPhotoLibraryUsageDescription='Attach photos to messages.',NSAppTransportSecurity={'NSAllowsLocalNetworking':True},UISupportedInterfaceOrientations=['UIInterfaceOrientationPortrait','UIInterfaceOrientationLandscapeLeft','UIInterfaceOrientationLandscapeRight','UIInterfaceOrientationPortraitUpsideDown'])
+info=dict(CFBundleIdentifier='sh.paseo.rust',CFBundleName='Paseo Positron',CFBundleDisplayName='Paseo Positron',CFBundlePackageType='APPL',CFBundleExecutable=exe.name,CFBundleVersion='16',CFBundleShortVersionString=json.loads(Path('src-tauri/tauri.conf.json').read_text())['version'],CFBundleDevelopmentRegion='en',MinimumOSVersion='18.0',UIDeviceFamily=[1,2],CFBundleSupportedPlatforms=['iPhoneOS'],LSRequiresIPhoneOS=True,DTPlatformName='iphoneos',DTSDKName='iphoneos26.5',UILaunchScreen={},CFBundleIconFiles=['Icon60','Icon76','Icon83.5'],NSLocalNetworkUsageDescription='Connect to your Paseo daemon on the local network.',NSMicrophoneUsageDescription='Record voice commands in Paseo.',NSCameraUsageDescription='Scan a Paseo pairing code.',NSPhotoLibraryUsageDescription='Attach photos to messages.',NSAppTransportSecurity={'NSAllowsLocalNetworking':True},UISupportedInterfaceOrientations=['UIInterfaceOrientationPortrait','UIInterfaceOrientationLandscapeLeft','UIInterfaceOrientationLandscapeRight','UIInterfaceOrientationPortraitUpsideDown'])
 if os.getenv('PASEO_IOS_SDK_VERSION'): info['DTSDKName']='iphoneos'+os.environ['PASEO_IOS_SDK_VERSION']
 info['NSSupportsLiveActivities']=True
 ext=app/'PlugIns/PaseoRuns.appex'
 widget={key:info[key] for key in ('CFBundleVersion','CFBundleShortVersionString','MinimumOSVersion','UIDeviceFamily','CFBundleSupportedPlatforms','CFBundleDevelopmentRegion','DTPlatformName','DTSDKName')}
-widget.update(CFBundleName='PaseoRuns',CFBundleDisplayName='Paseo Runs',CFBundleExecutable='PaseoRuns',
+widget.update(CFBundleName='PaseoRuns',CFBundleDisplayName='Paseo Positron Runs',CFBundleExecutable='PaseoRuns',
               CFBundlePackageType='XPC!',CFBundleIdentifier=info['CFBundleIdentifier']+'.runs',
               NSExtension={'NSExtensionPointIdentifier':'com.apple.widgetkit-extension'})
 (ext/'Info.plist').write_bytes(plistlib.dumps(widget,fmt=plistlib.FMT_BINARY))

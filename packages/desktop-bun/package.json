@@ -2,7 +2,7 @@
   "name": "@getpaseo/desktop-bun",
   "version": "0.23.3",
   "private": true,
-  "description": "Paseo Bun AOT + Elysia + Tauri v2 desktop",
+  "description": "Paseo Positron with Bun AOT + Elysia + Tauri v2 desktop",
   "type": "module",
   "dependencies": {
     "@getpaseo/protocol": "0.23.3",

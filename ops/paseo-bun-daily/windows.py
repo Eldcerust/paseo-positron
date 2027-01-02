@@ -204,7 +204,7 @@ def archive(name):
 
 def verify(info):
     for exe, version in [
-        ("paseo-bun-desktop.exe", "Paseo Bun Desktop " + info["version"]),
+        ("paseo-bun-desktop.exe", "Paseo Positron Desktop " + info["version"]),
         ("paseo-bun.exe", info["upstreamVersion"]),
     ]:
         actual = run(
