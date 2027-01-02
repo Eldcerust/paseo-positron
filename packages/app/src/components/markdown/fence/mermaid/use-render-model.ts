@@ -1,3 +1,4 @@
+import { cacheRender, readCachedRender } from "./render-cache";
 import { useCallback, useEffect, useMemo, useReducer } from "react";
 import {
   createMermaidRenderModel,
@@ -9,27 +10,6 @@ import {
 } from "./render-model";
 import { containsUnsafeMermaidSource } from "./source-policy";
 import type { CodeFencePhase } from "../registry";
-
-const renderCache = new Map<string, RenderedDiagram>();
-const RENDER_CACHE_LIMIT = 50;
-
-function cacheKey(source: string, colorScheme: DiagramColorScheme): string {
-  return `${colorScheme}\u0000${source}`;
-}
-
-function readCachedRender(source: string, colorScheme: DiagramColorScheme): RenderedDiagram | null {
-  return renderCache.get(cacheKey(source, colorScheme)) ?? null;
-}
-
-function cacheRender(rendered: RenderedDiagram): void {
-  if (renderCache.size >= RENDER_CACHE_LIMIT) {
-    const oldest = renderCache.keys().next().value;
-    if (oldest !== undefined) {
-      renderCache.delete(oldest);
-    }
-  }
-  renderCache.set(cacheKey(rendered.source, rendered.colorScheme), rendered);
-}
 
 export function useMermaidRenderModel({
   source,
