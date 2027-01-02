@@ -1464,6 +1464,79 @@ describe("pressed workspace row after a runtime theme change", () => {
   }
 });
 
+describe.each([true, false])("workspace scrolling (compact: %s)", (compact) => {
+  const nextFrame = () => new Promise<number>((resolve) => requestAnimationFrame(resolve));
+
+  it.each([
+    { folders: 3, perFolder: 2 },
+    { folders: 30, perFolder: 20 },
+  ])("scrolls $folders folders with $perFolder workspaces each", async ({ folders, perFolder }) => {
+    const workspaces = Array.from({ length: folders * perFolder }, (_, position) => {
+      const folder = Math.floor(position / perFolder);
+      const index = position % perFolder;
+      const projectId = `folder-${String(folder).padStart(2, "0")}`;
+      return makeWorkspace({
+        id: `${projectId}-ws-${index}`,
+        name: `Workspace ${index}`,
+        // Keep all 20 eligible for scrolling instead of folding done rows after seven.
+        status: "needs_input",
+        projectId,
+        projectDisplayName: projectId,
+        projectRootPath: `/repo/${projectId}`,
+        workspaceDirectory: `/repo/${projectId}/ws-${index}`,
+      });
+    });
+    const container = await mountSidebarWithCommand({
+      compact,
+      hosts: [{ serverId: SERVER_A, label: "Host A", workspaces }],
+      groupMode: "project",
+      command: NOOP_SWITCH_COMMAND,
+      readyTestId: "sidebar-project-workspace-list-scroll",
+    });
+    const list = container.querySelector<HTMLElement>(
+      '[data-testid="sidebar-project-workspace-list-scroll"]',
+    )!;
+    // Keep the small fixture scrollable too.
+    list.style.maxHeight = "240px";
+    const rows = () =>
+      Array.from(
+        list.querySelectorAll<HTMLElement>(
+          `[data-testid^="sidebar-workspace-row-${SERVER_A}:folder-"]`,
+        ),
+      );
+    const visible = () => {
+      const viewport = list.getBoundingClientRect();
+      return rows()
+        .filter((row) => {
+          const rect = row.getBoundingClientRect();
+          return rect.bottom > viewport.top && rect.top < viewport.bottom;
+        })
+        .map((row) => row.dataset.testid);
+    };
+    await expect.poll(() => visible().length).toBeGreaterThan(0);
+    expect(list.scrollHeight).toBeGreaterThan(list.clientHeight);
+    const first = visible()[0];
+    expect(first).toContain("folder-00-");
+    // The test theme gives mounted rows different heights from their placeholders.
+    // Re-read the extent on each jump as more folders acquire measured heights.
+    for (const fraction of [0.5, 1, 0]) {
+      await act(async () => {
+        list.scrollTop = (list.scrollHeight - list.clientHeight) * fraction;
+        await nextFrame();
+        await nextFrame();
+      });
+      await expect.poll(() => visible().length).toBeGreaterThan(0);
+      if (fraction === 0) expect(visible()[0]).toBe(first);
+      if (fraction === 1)
+        expect(visible().at(-1)).toContain(`folder-${String(folders - 1).padStart(2, "0")}-`);
+      if (folders === 30) {
+        expect(rows().length).toBeLessThan(perFolder * 3);
+        if (fraction === 0.5) expect(visible()[0]).toMatch(/folder-1[45]-/);
+      }
+    }
+  });
+});
+
 describe("arrangement bucket transitions", () => {
   it("resets Show more expansion and scroll position on project <-> grouped transitions, preserving across status <-> none", async () => {
     const pinnedWorkspaces = Array.from({ length: 22 }, (_, index) =>

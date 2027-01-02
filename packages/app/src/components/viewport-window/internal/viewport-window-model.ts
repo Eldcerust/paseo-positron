@@ -13,10 +13,9 @@ export interface ViewportWindowModel extends ViewportWindowCellRegistry<HTMLElem
 /**
  * Web DOM host adapter for `ViewportWindow`.
  *
- * Cells are measured against the viewport on the next animation frame after anything that can
- * move them: a scroll, a resize, or elements added, removed, or reordered in the list. The moments
- * that would show empty space until then are measured at once instead: a cell appearing, and the
- * container coming back on screen or growing.
+ * Cells are measured on the next frame after layout changes or a scroll that consumes part
+ * of the overscan. Measure immediately when a cell appears or the viewport grows or becomes
+ * visible, so the next paint has no empty space.
  *
  * An IntersectionObserver would replace most of this, but while one is observing, Chromium runs a
  * main-thread frame for every step of a running indicator, and those run for whole agent turns.
@@ -25,6 +24,8 @@ export function createViewportWindowModel(): ViewportWindowModel {
   let viewport: HTMLElement | null = null;
   let sizes: ResizeObserver | null = null;
   let scheduledUpdate = 0;
+  let measuredScrollTop = 0;
+  let scrollThreshold = 0;
 
   const core = createViewportWindowCore<HTMLElement>({
     measureReach() {
@@ -47,16 +48,32 @@ export function createViewportWindowModel(): ViewportWindowModel {
     },
   });
 
+  function update(): void {
+    scheduledUpdate = 0;
+    if (!viewport) return;
+    measuredScrollTop = viewport.scrollTop;
+    // The window extends a full viewport past each edge. Keep at least 7/8 of
+    // that buffer for a fling without measuring every row for each pixel moved.
+    scrollThreshold = viewport.clientHeight / 8;
+    core.updateCells();
+  }
+
   function scheduleUpdate(): void {
-    cancelAnimationFrame(scheduledUpdate);
-    scheduledUpdate = requestAnimationFrame(core.updateCells);
+    if (!scheduledUpdate) scheduledUpdate = requestAnimationFrame(update);
+  }
+
+  function handleScroll(): void {
+    if (scheduledUpdate || !viewport) return;
+    if (Math.abs(viewport.scrollTop - measuredScrollTop) >= scrollThreshold) scheduleUpdate();
   }
 
   function handleSizes(entries: ResizeObserverEntry[]): void {
     const viewportEntry = entries.find((entry) => entry.target === viewport);
     // Resize callbacks run before paint, so committing here shows no empty frame.
-    if (viewportEntry && viewportEntry.contentRect.height > 0) flushSync(core.updateCells);
-    else scheduleUpdate();
+    if (viewportEntry && viewportEntry.contentRect.height > 0) {
+      cancelAnimationFrame(scheduledUpdate);
+      flushSync(update);
+    } else scheduleUpdate();
   }
 
   function attachViewport(node: HTMLElement): () => void {
@@ -66,14 +83,15 @@ export function createViewportWindowModel(): ViewportWindowModel {
     for (const cell of core.getAttachedNodes()) sizes.observe(cell);
     const changes = new MutationObserver(scheduleUpdate);
     changes.observe(node, { childList: true, subtree: true });
-    node.addEventListener("scroll", scheduleUpdate, { passive: true });
+    node.addEventListener("scroll", handleScroll, { passive: true });
     // Focus has reached its next element by the following frame.
     node.addEventListener("focusout", scheduleUpdate);
-    core.updateCells();
+    update();
 
     return () => {
       cancelAnimationFrame(scheduledUpdate);
-      node.removeEventListener("scroll", scheduleUpdate);
+      scheduledUpdate = 0;
+      node.removeEventListener("scroll", handleScroll);
       node.removeEventListener("focusout", scheduleUpdate);
       changes.disconnect();
       sizes?.disconnect();

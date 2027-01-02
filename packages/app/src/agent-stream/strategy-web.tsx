@@ -296,10 +296,12 @@ function canNestedScrollerConsumeUpwardInput(
 ): boolean {
   let element = target instanceof Element ? target : null;
   while (element && element !== scrollContainer) {
-    if (element instanceof HTMLElement) {
+    // Most touch targets sit deep in markdown. Only an ancestor already
+    // scrolled down can consume upward input, so skip style reads on the rest.
+    if (element instanceof HTMLElement && element.scrollTop > 0) {
       const overflowY = window.getComputedStyle(element).overflowY;
       const canScroll = overflowY === "auto" || overflowY === "scroll";
-      if (canScroll && element.scrollHeight > element.clientHeight && element.scrollTop > 0) {
+      if (canScroll && element.scrollHeight > element.clientHeight) {
         return true;
       }
     }
@@ -792,19 +794,23 @@ function WebStreamViewport(props: StreamRenderInput & { isMobileBreakpoint: bool
 
   const measureVirtualizedRows = useStableEvent(() => {
     const container = scrollContainerRef.current;
-    const rows = contentRef.current?.querySelectorAll<HTMLElement>(
-      "[data-history-row-id][data-index]",
-    );
+    // Virtual rows are consecutive siblings after the spacer. Avoid searching
+    // through each message's markdown, tool output and embedded plugin DOM.
+    const firstRow = virtualSpacerRef.current?.nextElementSibling;
     if (
       !container ||
-      !rows?.length ||
+      !firstRow?.hasAttribute("data-index") ||
       (!hasLayoutBox(container) && container.offsetWidth === 0 && container.offsetHeight === 0)
     ) {
       return false;
     }
     let resized = false;
-    for (const element of rows) {
-      const index = Number(element.dataset.index);
+    for (
+      let element: Element | null = firstRow;
+      element?.hasAttribute("data-index");
+      element = element.nextElementSibling
+    ) {
+      const index = Number(element.getAttribute("data-index"));
       const measurement = rowVirtualizer.measurementsCache[index];
       if (!measurement) continue;
       const height = measureVirtualElement(element, undefined, rowVirtualizer);
@@ -1013,8 +1019,8 @@ function WebStreamViewport(props: StreamRenderInput & { isMobileBreakpoint: bool
   // Row tops in content coordinates, which survive scrolling.
   const measureRows = useStableEvent(() => {
     const container = scrollContainerRef.current;
-    const content = contentRef.current;
-    if (!container || !content) return null;
+    const spacer = virtualSpacerRef.current;
+    if (!container || !spacer) return null;
     const containerBounds = container.getBoundingClientRect();
     if (!hasLayoutBox(container, containerBounds)) {
       return null;
@@ -1022,7 +1028,7 @@ function WebStreamViewport(props: StreamRenderInput & { isMobileBreakpoint: bool
     const viewportTop = containerBounds.top;
     const scrollTop = container.scrollTop;
     const width = readContentWidth() ?? 0;
-    const virtualSpacerHeight = virtualSpacerRef.current?.getBoundingClientRect().height ?? 0;
+    const virtualSpacerHeight = spacer.getBoundingClientRect().height;
     const rowsHostHeight = rowsHostRef.current?.getBoundingClientRect().height ?? 0;
     const auxiliaryHeight = auxiliaryRef.current?.getBoundingClientRect().height ?? 0;
     const shouldTrackMountedOffsets = !followOutputRef.current;
@@ -1033,8 +1039,10 @@ function WebStreamViewport(props: StreamRenderInput & { isMobileBreakpoint: bool
     let mountedRowHeightSum = 0;
     const rows: { id: string; top: number; height: number }[] = [];
     const hiddenIds = new Set<string>();
-    for (const element of content.querySelectorAll<HTMLElement>("[data-history-row-id]")) {
-      const id = element.dataset.historyRowId!;
+    for (let element = spacer.nextElementSibling; element; element = element.nextElementSibling) {
+      if (!(element instanceof HTMLElement)) continue;
+      const id = element.dataset.historyRowId;
+      if (id === undefined) continue;
       const isMountedRow = !element.hasAttribute("data-index");
       const rowMountedIndex = mountedIndex;
       if (isMountedRow) {

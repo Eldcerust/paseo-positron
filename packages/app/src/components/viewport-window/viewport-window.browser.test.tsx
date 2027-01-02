@@ -3,6 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RetainedPanelActivity } from "@/components/retained-panel";
+import { createViewportWindowModel } from "./internal/viewport-window-model";
 import * as gpuiHost from "./index.gpui";
 import * as webHost from "./index.web";
 
@@ -65,6 +66,41 @@ function scrollToEnd(): void {
     scroller().scrollTop = scroller().scrollHeight;
   });
 }
+
+it("reuses the web window for small scrolls but updates after cumulative movement", async () => {
+  const viewport = document.createElement("div");
+  viewport.style.cssText = "height:200px;overflow:auto";
+  container.append(viewport);
+  const model = createViewportWindowModel();
+  const nodes = ITEM_IDS.map(() => {
+    const node = document.createElement("div");
+    node.style.height = "40px";
+    viewport.append(node);
+    model.createCell({ parent: null, publish: () => {} }).attach(node);
+    return node;
+  });
+  const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  const detach = model.attachViewport(viewport);
+  try {
+    // Let the initial ResizeObserver notifications settle before counting reads.
+    await frame();
+    await frame();
+    const measure = vi.spyOn(nodes[40]!, "getBoundingClientRect");
+    for (let offset = 4; offset <= 80; offset += 4) {
+      viewport.scrollTop = offset;
+      await frame();
+    }
+    await frame();
+    expect(measure.mock.calls.length).toBeGreaterThan(0);
+    expect(measure.mock.calls.length).toBeLessThan(6);
+    measure.mockClear();
+    model.notifyContentLayout();
+    await frame();
+    expect(measure).toHaveBeenCalled();
+  } finally {
+    detach();
+  }
+});
 
 describe.each(HOSTS)("ViewportWindow ($name)", ({ host }) => {
   const { ViewportWindow, ViewportWindowCell, useViewportWindowHold } = host;
