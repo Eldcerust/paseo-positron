@@ -17,3 +17,9 @@ The mobile browser test in `mobile-shell/pill-test.mjs` uses the original host t
 The original three-client recovery skipped other contributions when old mobile builds persisted a whole batch of declines. The updated review offers another decision once for multiple blocked clients on one host. These records cannot distinguish a dismissed queue from intentional refusals. All blocked code stays blocked until approved. Mobile console entries labelled Mobile catalog review record timestamps, plugin IDs and verdicts for eligible clients. They omit host URLs, bundle contents and messages.
 
 The browser fixture installed approved plugins directly. Seeing Export in that fixture does not establish which clients the affected phone received or approved. Compare the same workspace host and chat on both devices before closing this issue.
+
+## PORT-118 retest in macOS WebKit
+
+On January 2, 2027, the running application in /Applications identified its revision as 7a6d52e02 (dirty). Its exported UI lacked the width rule. The Build 29 release carried clean revision e79680851. Each packaged runtime served its own UI through Elysia to an isolated WKWebView with the same test daemon and original Pill Hub, Export, Links and Shell Yeah clients. The command field was focused. No command was submitted or preference toggled.
+
+[Measured bounds](webkit.jsonl) list client and scroll widths from the first switch outward and the distance from each control’s right edge to the panel’s right edge in CSS pixels. Negative distances indicate overflow. In dark mode the old panel contained a 420 px child in 392 px. Its switches extended 15 px past the edge. Build 29 measured 392 px for both widths, with 13 px remaining after the switches. A second Build 29 run requested light appearance, switched tabs and resized the window from 1100 × 760 to 980 × 690 with the same margins. This harness tests the packaged UI and host independently of Tauri window management.
