@@ -108,6 +108,18 @@ export const ko: TranslationResources = {
     position: "{{current}} / {{total}}",
     total: "일치 항목 {{total}}개",
   },
+  toolHistory: {
+    all: "전체",
+    failed: "실패",
+    command: "명령",
+    search: "검색",
+    thought: "생각",
+    read: "읽기",
+    edit: "편집",
+    other: "기타",
+    wrap: "줄 바꿈",
+    tools: "도구",
+  },
   common: {
     bottomSheetBackdrop: "하단 시트 배경",
     back: "뒤로",

@@ -106,6 +106,18 @@ export const en = {
     position: "{{current}} of {{total}}",
     total: "{{total}} matches",
   },
+  toolHistory: {
+    all: "All",
+    failed: "Failed",
+    command: "Command",
+    search: "Search",
+    thought: "Thinking",
+    read: "Read",
+    edit: "Edit",
+    other: "Other",
+    wrap: "Wrap lines",
+    tools: "Tools",
+  },
   common: {
     bottomSheetBackdrop: "Bottom sheet backdrop",
     back: "Back",

@@ -108,6 +108,18 @@ export const ar: TranslationResources = {
     position: "{{current}} من {{total}}",
     total: "{{total}} تطابقات",
   },
+  toolHistory: {
+    all: "الكل",
+    failed: "فشل",
+    command: "أمر",
+    search: "بحث",
+    thought: "تفكير",
+    read: "قراءة",
+    edit: "تعديل",
+    other: "أخرى",
+    wrap: "التفاف الأسطر",
+    tools: "أدوات",
+  },
   common: {
     bottomSheetBackdrop: "خلفية اللوحة السفلية",
     back: "خلف",

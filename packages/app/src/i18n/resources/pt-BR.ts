@@ -109,6 +109,18 @@ export const ptBR: TranslationResources = {
     position: "{{current}} de {{total}}",
     total: "{{total}} correspondências",
   },
+  toolHistory: {
+    all: "Tudo",
+    failed: "Falhas",
+    command: "Comando",
+    search: "Pesquisa",
+    thought: "Raciocínio",
+    read: "Leitura",
+    edit: "Edição",
+    other: "Outros",
+    wrap: "Quebrar linhas",
+    tools: "Ferramentas",
+  },
   common: {
     bottomSheetBackdrop: "Fundo do painel inferior",
     back: "Voltar",

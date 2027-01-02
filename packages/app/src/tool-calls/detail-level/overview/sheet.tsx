@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, type ReactNode } from "react";
+import { useCallback, useMemo, type ReactNode } from "react";
 import { View } from "react-native";
-import { BottomSheetScrollView, type BottomSheetScrollViewMethods } from "@gorhom/bottom-sheet";
+import { ToolHistory } from "./history";
+import type { GroupableItem } from "../grouping";
 import Wrench from "lucide-react-native/icons/wrench";
 import { StyleSheet, withUnistyles } from "react-native-unistyles";
 import {
@@ -14,24 +15,25 @@ import { useToolCallExpansionContextBridge } from "@/tool-calls/expansion-contex
 import { ICON_SIZE, type Theme } from "@/styles/theme";
 
 interface OverviewToolCallGroupSheetProps {
+  calls: readonly GroupableItem[];
   visible: boolean;
   summary: string;
   children: ReactNode;
   onClose: () => void;
 }
 
-const SNAP_POINTS = ["60%", "95%"];
+const SNAP_POINTS = ["55%", "95%"];
 const ThemedWrench = withUnistyles(Wrench);
 const foregroundMapping = (theme: Theme) => ({ color: theme.colors.foreground });
 const headerIcon = <ThemedWrench size={ICON_SIZE.md} uniProps={foregroundMapping} />;
 
 export function OverviewToolCallGroupSheet({
+  calls,
   visible,
   summary,
   children,
   onClose,
 }: OverviewToolCallGroupSheetProps) {
-  const scrollRef = useRef<BottomSheetScrollViewMethods>(null);
   const sheetContextBridge = useToolCallSheetContextBridge();
   const expansionContextBridge = useToolCallExpansionContextBridge();
   const contextBridge = useCallback<ContextBridge>(
@@ -47,17 +49,6 @@ export function OverviewToolCallGroupSheet({
     onClose,
   });
 
-  const scrollToLatest = useCallback(() => {
-    scrollRef.current?.scrollToEnd({ animated: false });
-  }, []);
-  useEffect(() => {
-    if (!visible) {
-      return;
-    }
-    const frame = requestAnimationFrame(scrollToLatest);
-    return () => cancelAnimationFrame(frame);
-  }, [children, scrollToLatest, visible]);
-
   return (
     <ToolCallSheetModal
       ref={sheetRef}
@@ -67,7 +58,7 @@ export function OverviewToolCallGroupSheet({
       enableDynamicSizing={false}
       onChange={handleSheetChange}
       onDismiss={handleSheetDismiss}
-      backdropOpacity={0.5}
+      backdropOpacity={0.44}
       enablePanDownToClose
     >
       <SheetVisibleFrame safeAreaInset="frame">
@@ -77,9 +68,7 @@ export function OverviewToolCallGroupSheet({
             onClose={onClose}
             closeTestID="tool-call-group-sheet-close"
           />
-          <BottomSheetScrollView ref={scrollRef} style={styles.content}>
-            <View style={styles.contentContainer}>{children}</View>
-          </BottomSheetScrollView>
+          {visible ? <ToolHistory calls={calls}>{children}</ToolHistory> : null}
         </View>
       </SheetVisibleFrame>
     </ToolCallSheetModal>
@@ -89,15 +78,6 @@ export function OverviewToolCallGroupSheet({
 const styles = StyleSheet.create((theme) => ({
   container: {
     flex: 1,
-    backgroundColor: theme.colors.surface2,
-  },
-  content: {
-    flex: 1,
-    minHeight: 0,
-    backgroundColor: theme.colors.surface2,
-  },
-  contentContainer: {
-    paddingHorizontal: 13,
-    paddingVertical: 8,
+    backgroundColor: theme.colors.surface1,
   },
 }));

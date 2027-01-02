@@ -32,6 +32,12 @@ interface CatalogSyncInput {
   onCatalogChanged?: () => void;
 }
 
+const reloadByHost = new Map<string, () => void>();
+
+export function reloadComposerPlugins(serverId: string) {
+  reloadByHost.get(serverId)?.();
+}
+
 export function syncPluginCatalog({
   serverId,
   client,
@@ -73,6 +79,8 @@ export function syncPluginCatalog({
   const abortController = new AbortController();
   let latestCatalog: CatalogPlugin[] | null = null;
   let applying = false;
+  let retryTimer: ReturnType<typeof setTimeout> | undefined;
+  let retries = 0;
   let refreshQueue = Promise.resolve();
   async function prepareProviderIcons() {
     if (!supportsProviderSnapshots) return;
@@ -110,6 +118,7 @@ export function syncPluginCatalog({
       if (registry.getCatalogStatus?.(serverId) !== "ready") {
         registry.setCatalogStatus(serverId, "loading");
       }
+      clearTimeout(retryTimer);
       await prepareProviderIcons();
       if (cancelled) return undefined;
       try {
@@ -135,6 +144,7 @@ export function syncPluginCatalog({
             }
           }
         }
+        retries = 0;
         latestCatalog = catalog;
         applyCatalog(replacePluginId);
         registry.setCatalogStatus(serverId, "ready");
@@ -143,6 +153,11 @@ export function syncPluginCatalog({
           if (registry.getCatalogStatus?.(serverId) !== "ready") {
             registry.setCatalogStatus(serverId, "error");
           }
+          // A failed first exchange otherwise leaves every composer contribution
+          // absent until a reconnect or a plugin change on the daemon.
+          if (!latestCatalog && retries < 3) {
+            retryTimer = setTimeout(() => void refresh(), 1500 * 2 ** retries++);
+          }
           console.warn(`[Plugins] Failed to load catalog for ${serverId}`, error);
         }
       }
@@ -150,6 +165,11 @@ export function syncPluginCatalog({
     });
     return refreshQueue;
   }
+  const reload = () => {
+    retries = 0;
+    void refresh("pill-hub");
+  };
+  reloadByHost.set(serverId, reload);
   const unsubscribeApprovals = approvals?.subscribe(() => {
     if (cancelled) return;
     if (latestCatalog) {
@@ -197,6 +217,8 @@ export function syncPluginCatalog({
   });
   return () => {
     cancelled = true;
+    clearTimeout(retryTimer);
+    if (reloadByHost.get(serverId) === reload) reloadByHost.delete(serverId);
     abortController.abort();
     unsubscribeApprovals?.();
     void observation

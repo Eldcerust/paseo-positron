@@ -109,6 +109,18 @@ export const ru: TranslationResources = {
     position: "{{current}} из {{total}}",
     total: "Совпадений: {{total}}",
   },
+  toolHistory: {
+    all: "Все",
+    failed: "Ошибки",
+    command: "Команда",
+    search: "Поиск",
+    thought: "Размышление",
+    read: "Чтение",
+    edit: "Правка",
+    other: "Прочее",
+    wrap: "Перенос строк",
+    tools: "Инструменты",
+  },
   common: {
     bottomSheetBackdrop: "Фон нижней панели",
     back: "Назад",

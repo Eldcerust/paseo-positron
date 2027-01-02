@@ -109,6 +109,18 @@ export const ja: TranslationResources = {
     position: "{{current}} / {{total}}",
     total: "{{total}} 件の一致",
   },
+  toolHistory: {
+    all: "すべて",
+    failed: "失敗",
+    command: "コマンド",
+    search: "検索",
+    thought: "思考",
+    read: "読み取り",
+    edit: "編集",
+    other: "その他",
+    wrap: "行を折り返す",
+    tools: "ツール",
+  },
   common: {
     bottomSheetBackdrop: "ボトムシートの背景",
     back: "戻る",

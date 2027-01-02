@@ -109,6 +109,18 @@ export const es: TranslationResources = {
     position: "{{current}} de {{total}}",
     total: "{{total}} coincidencias",
   },
+  toolHistory: {
+    all: "Todo",
+    failed: "Fallos",
+    command: "Comando",
+    search: "Búsqueda",
+    thought: "Razonamiento",
+    read: "Lectura",
+    edit: "Edición",
+    other: "Otros",
+    wrap: "Ajustar líneas",
+    tools: "Herramientas",
+  },
   common: {
     bottomSheetBackdrop: "Fondo del panel inferior",
     back: "Atrás",

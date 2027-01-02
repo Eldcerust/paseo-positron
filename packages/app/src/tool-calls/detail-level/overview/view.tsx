@@ -311,6 +311,7 @@ export const ToolCallRunRow = memo(function ToolCallRunRow({
       />
       {isCompact && isGrouped ? (
         <OverviewToolCallGroupSheet
+          calls={group.run.calls}
           visible={isGroupExpanded}
           summary={aggregateSummary}
           onClose={closeGroup}

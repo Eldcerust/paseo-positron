@@ -109,6 +109,18 @@ export const fr: TranslationResources = {
     position: "{{current}} sur {{total}}",
     total: "{{total}} résultats",
   },
+  toolHistory: {
+    all: "Tout",
+    failed: "Échecs",
+    command: "Commande",
+    search: "Recherche",
+    thought: "Réflexion",
+    read: "Lecture",
+    edit: "Modification",
+    other: "Autres",
+    wrap: "Retour à la ligne",
+    tools: "Outils",
+  },
   common: {
     bottomSheetBackdrop: "Arrière-plan du panneau inférieur",
     back: "Retour",

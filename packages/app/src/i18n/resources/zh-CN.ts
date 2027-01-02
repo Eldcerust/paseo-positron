@@ -108,6 +108,18 @@ export const zhCN: TranslationResources = {
     position: "{{current}} / {{total}}",
     total: "{{total}} 个匹配项",
   },
+  toolHistory: {
+    all: "全部",
+    failed: "失败",
+    command: "命令",
+    search: "搜索",
+    thought: "思考",
+    read: "读取",
+    edit: "编辑",
+    other: "其他",
+    wrap: "自动换行",
+    tools: "工具",
+  },
   common: {
     bottomSheetBackdrop: "底部面板背景",
     back: "返回",

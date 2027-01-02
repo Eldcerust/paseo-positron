@@ -1,3 +1,8 @@
+import { router } from "expo-router";
+import LayoutGrid from "lucide-react-native/icons/layout-grid";
+import { mobileBridge } from "@/utils/ios-bridge";
+import { buildPluginsRoute } from "@/utils/host-routes";
+import { reloadComposerPlugins } from "../catalog-sync-model";
 import {
   buttonPageId,
   type ResolvedPluginButtonBehavior as PluginButtonBehavior,
@@ -668,21 +673,72 @@ export function useHasPluginComposerPills(
   return useSyncExternalStore(pluginButtonStore.subscribe, getSnapshot, getSnapshot);
 }
 
+// Keep the active chat's actions reachable while the hub is registering or offline.
+// Only the approved host plugin supplies its actual popover.
+function ComposerToolsMenu({
+  entries,
+  serverId,
+}: {
+  entries: readonly RegisteredPluginButton[];
+  serverId: string;
+}) {
+  const { t } = useTranslation();
+  const menu = useMemo(() => buttonsMenu(entries), [entries]);
+  const title = t("toolHistory.tools");
+  return (
+    <MenuRoot compactMode="sheet">
+      <ComposerMenuPill
+        accessibilityRole="button"
+        accessibilityLabel={title}
+        icon={<LayoutGrid size={14} />}
+        label={title}
+        trailing={<ChevronUp size={12} />}
+        style={styles.composerPill}
+      />
+      <PluginPopoverSurface
+        sheetTitle={title}
+        side="top"
+        align="start"
+        scrollable
+        pages={menu.pages}
+      >
+        {menu.rows}
+        <MenuItem onSelect={() => reloadComposerPlugins(serverId)}>
+          {t("common.actions.reload")}
+        </MenuItem>
+        <MenuItem onSelect={() => router.push(buildPluginsRoute())}>
+          {t("sidebar.plugins.title")}
+        </MenuItem>
+      </PluginPopoverSurface>
+    </MenuRoot>
+  );
+}
+
 export function PluginComposerPills({
   serverId,
   workspaceId,
   agentId,
   compact,
+  hubOnly,
 }: {
   serverId: string;
   workspaceId: string;
   agentId: string;
   compact: boolean;
+  hubOnly?: boolean;
 }) {
   const entries = useButtons(serverId, workspaceId, agentId);
   const hosts = useHosts();
   const hostLabel = hosts.find((host) => host.serverId === serverId)?.label ?? serverId;
-  return entries.map((entry) => (
+  const mobile = Boolean(mobileBridge) && compact;
+  const selected =
+    hubOnly === undefined
+      ? entries
+      : entries.filter((entry) => (mobile && entry.installation.id === "pill-hub") === hubOnly);
+  if (mobile && hubOnly && !selected.length) {
+    return <ComposerToolsMenu entries={entries} serverId={serverId} />;
+  }
+  return selected.map((entry) => (
     <ThemedPluginButton
       key={entry.key}
       entry={entry}

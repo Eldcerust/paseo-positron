@@ -2,14 +2,15 @@ import fs from 'node:fs'
 import {build} from '../node_modules/esbuild/lib/main.js'
 import {chromium} from 'playwright-core'
 import assert from 'node:assert/strict'
-const dir=process.env.HOME+'/paseo-plugins/pill-hub/client/'
+const dir=process.env.PILL_HUB_CLIENT_DIR || process.env.HOME+'/paseo-plugins/pill-hub/client/'
 const source=fs.readFileSync(dir+'tool-strip.tsx','utf8').replace(/^import .*Icon.*$/m,'const Icon=()=>null;').replace(/^import .*CONTROL_HEIGHT.*$/m,'const CONTROL_HEIGHT=34;').replace('from "./strip"', 'from "'+dir+'strip.ts"')
 const fixture=`
 import React from 'react';import {createRoot} from 'react-dom/client';
 ${source}
-const entries=['Run','Skip','Files','Status'].map(label=>({label,title:label,toolId:label,disabled:label==='Skip'}))
+const entries=['Run','Skip','Files','Status','Outline','Progress','History','Settings'].map(label=>({label,title:label,toolId:label,disabled:label==='Skip'}))
 function App(){
  const [active,set]=useState("Run");
+ document.body.dataset.active=active;
  return <View testID="paseo-pill-hub-content">
   <View style={{flexDirection:'row'}}><ToolStrip compact entries={entries} activeId={active} theme={{colors:{}}} onSelect={set}/></View>
   <View style={{minHeight:464}}><View style={{height:1200,flexShrink:0}}><Text>Long content</Text></View></View>
@@ -21,7 +22,7 @@ createRoot(document.querySelector('#root')).render(<App/>)
 const js=await build({stdin:{contents:fixture,loader:'tsx',resolveDir:process.cwd()+'/..'},bundle:true,write:false,alias:{'react-native':process.cwd()+'/../node_modules/react-native-web/dist/index.js'},define:{'process.env.NODE_ENV':'"production"',__DEV__:'false'}})
 fs.mkdirSync('webkit-test',{recursive:true})
 fs.writeFileSync('webkit-test/pills.js',js.outputFiles[0].text)
-const browser=await chromium.launch({executablePath:'/usr/bin/chromium'})
+const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH || '/usr/bin/chromium'})
 try{
  const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true})
  page.on('pageerror',e=>console.log(e.message))
@@ -37,13 +38,21 @@ try{
  await page.waitForTimeout(150)
  }
  const tab=page.getByRole('tab')
- await tab.waitFor({timeout:3000})
+ await tab.first().waitFor({timeout:3000})
+ if(await tab.count()===1){
  await drag(235,25,-110,0)
  assert.equal(await tab.innerText(),'Files')
  await drag(100,25,100,0)
  assert.equal(await tab.innerText(),'Run')
  await page.getByLabel('Scroll tools right').tap()
  assert.equal(await tab.innerText(),'Files')
+ }else{
+ // Current Pill Hub renders a scrollable tab list instead of a single cycling tab.
+ await page.getByRole('tab',{name:'Files'}).tap()
+ await page.waitForFunction(()=>document.body.dataset.active==='Files',null,{timeout:3000})
+ await drag(270,20,-130,0)
+ assert.ok(await page.getByRole('tablist').evaluate(el=>el.getBoundingClientRect().left<0))
+ }
  await drag(150,385,0,-190)
  const y=await page.getByTestId('paseo-pill-hub-content').evaluate(el=>el.children[1].scrollTop)
  const track=page.getByTestId('composer-track-scroll')
