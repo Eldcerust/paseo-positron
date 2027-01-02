@@ -124,6 +124,7 @@ type OlderHistoryInput = Pick<
 >;
 
 interface MountTimelineOptions {
+  renderVirtualRow?: typeof renderRow;
   olderHistory?: OlderHistoryInput;
   isMobileBreakpoint?: boolean;
   historyVirtualized?: StreamItem[];
@@ -140,6 +141,7 @@ interface MountTimelineOptions {
 function mountTimeline(
   historyMounted: StreamItem[],
   {
+    renderVirtualRow = renderRow,
     olderHistory,
     isMobileBreakpoint = true,
     historyVirtualized = [],
@@ -166,7 +168,7 @@ function mountTimeline(
       hasLiveHead: liveHead.length > 0,
     },
     renderers: {
-      renderHistoryVirtualizedRow: renderRow,
+      renderHistoryVirtualizedRow: renderVirtualRow,
       renderHistoryMountedRow: renderRow,
       renderLiveHeadRow: renderRow,
       renderLiveAuxiliary: () => liveAuxiliary,
@@ -259,6 +261,27 @@ function mountTimeline(
       }),
   };
 }
+
+it("reuses overlapping mobile history rows while scrolling away and back", async () => {
+  const renders = new Map<string, number>();
+  const timeline = mountTimeline([], {
+    historyVirtualized: Array.from({ length: 200 }, (_, index) => row(index)),
+    renderVirtualRow(item) {
+      renders.set(item.id, (renders.get(item.id) ?? 0) + 1);
+      return renderRow(item);
+    },
+  });
+  await timeline.settle();
+  const before = renders.get("message-198");
+  expect(before).toBeGreaterThan(0);
+  const offset = timeline.scrollTop();
+  timeline.scrollUp(ROW_HEIGHT * 3);
+  await timeline.settle();
+  expect(timeline.scrollTop()).toBeLessThan(offset);
+  timeline.scrollTo(offset);
+  await timeline.settle();
+  expect(renders.get("message-198")).toBe(before);
+});
 
 describe("web disclosure hold", () => {
   it.each([{ isMobileBreakpoint: true }, { isMobileBreakpoint: false }])(

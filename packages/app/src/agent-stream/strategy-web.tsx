@@ -589,14 +589,24 @@ function WebStreamViewport(props: StreamRenderInput & { isMobileBreakpoint: bool
     return available ? Math.min(available, contentMaxWidth ?? available) : contentMaxWidth;
   });
   const rowVirtualizerRef = useRef<Virtualizer<HTMLElement, Element> | null>(null);
+  // Following the tail needs no index. Build it once per history snapshot
+  // when the reader first anchors a row, then reuse it across scroll events.
+  const findHistoryIndex = useMemo(() => {
+    let indexes: Map<string, number> | undefined;
+    return (id: string) => {
+      if (!indexes) {
+        indexes = new Map();
+        for (const [index, row] of historyVirtualized.entries()) indexes.set(row.id, index);
+      }
+      return indexes.get(id) ?? -1;
+    };
+  }, [historyVirtualized]);
   const rangeExtractor = useCallback(
     (range: VirtualRange): number[] => {
       // Busts TanStack's getVirtualIndexes memo when a post-commit check detects a stale projection.
       void rangeProjectionEpoch;
       const anchorId = readingAnchor.getRowId(props.readingRowReplacements);
-      const anchorIndex = anchorId
-        ? segments.historyVirtualized.findIndex((row) => row.id === anchorId)
-        : -1;
+      const anchorIndex = anchorId ? findHistoryIndex(anchorId) : -1;
       const container = scrollContainerRef.current;
       // TanStack has computed the new measurements before calling the extractor.
       // Select against the pending anchor correction, before mounting any rows at
@@ -637,9 +647,13 @@ function WebStreamViewport(props: StreamRenderInput & { isMobileBreakpoint: bool
         }
       }
       lastProjectedRangeOffsetRef.current = projectedRangeOffset;
+      const visible = defaultRangeExtractor(visibleRange);
+      if (!chatFindRowIndexes?.length && (anchorIndex < 0 || visible.includes(anchorIndex))) {
+        return visible;
+      }
       return [
         ...new Set([
-          ...defaultRangeExtractor(visibleRange),
+          ...visible,
           ...(chatFindRowIndexes ?? []),
           ...(anchorIndex < 0 ? [] : [anchorIndex]),
         ]),
@@ -651,7 +665,7 @@ function WebStreamViewport(props: StreamRenderInput & { isMobileBreakpoint: bool
       rangeProjectionEpoch,
       readContentWidth,
       readingAnchor,
-      segments.historyVirtualized,
+      findHistoryIndex,
       props.readingRowReplacements,
     ],
   );
