@@ -33,7 +33,7 @@ import {
   useWorkspaceLayoutStore,
 } from "@/stores/workspace-layout-store";
 import { buildWorkspaceTabPersistenceKey } from "@/workspace-tabs/model";
-import { createWorkspaceAgentVisibilitySelector } from "@/workspace-tabs/agent-visibility";
+import { firstAutoOpenAgentIds } from "@/workspace-tabs/agent-visibility";
 import { selectVisibleAgentIds } from "@/screens/workspace/visible-agent-ids";
 import { afterPaintScheduler } from "@/utils/after-paint-scheduler";
 import type { WorkspaceRef } from "@/workspace/ref";
@@ -78,9 +78,7 @@ function prepareHistory(destination: ActiveWorkspaceSelection) {
           explorerPaneId: selectExplorerSidebarPaneId(state, key),
           explorerVisible: false,
         })
-      : Array.from(
-          createWorkspaceAgentVisibilitySelector(destination)(sessions).autoOpenAgentIds,
-        ).slice(0, 1);
+      : firstAutoOpenAgentIds(sessions.sessions[destination.serverId], destination.workspaceId);
   // Share the replica's in-flight read with the destination until its own visibility takes over.
   // Release in a `LowPriority` task (after the commit task ends and `useViewedAgentTimelines`
   // publishes in passive effects at `NormalPriority`) so releasing the lease never fires sync store

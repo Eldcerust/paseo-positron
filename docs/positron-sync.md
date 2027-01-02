@@ -12,6 +12,9 @@ Use this for every Paseo upstream merge or rebase and before promoting mobile bu
 
 | Area | What must survive | Where to check |
 | --- | --- | --- |
+| iOS keyboard | Batch viewport resize and scroll together. Test rapid typing in both inline answers and the composer. Check for delayed input and black gaps. | PORT-110 · `mobile-shell/interaction-test.mjs` |
+| Chat history | Keep virtual row keys stable across scroll updates. Verify unchanged rows avoid new estimates and edited rows remeasure. | PORT-111 · `agent-stream/strategy-web.test.tsx` |
+| Workspace opening | Prefetch the first eligible agent without sorting the entire workspace. Verify first opens, restored layouts and rapid switches. | PORT-113 · `workspace-tabs/agent-visibility.test.ts`, `mobile-panels/switch-cover.browser.test.tsx` |
 | Project drawer | Keep the mobile left panel measured between swipes. Closed controls stay hidden and unfocusable. Compare first and repeated left/right swipes with the same large project list, device and build mode. Record frame times or dropped frames before and after. | `packages/app/src/mobile-panels/position-driver.web.tsx`, `presentation.tsx` · `3ba2f92ce` |
 | Flaremend on iOS | Both linker paths must emit `LC_RPATH @executable_path/Frameworks`. Keep the packaging check. Build 17 failed before startup when the loader could not resolve `@rpath/FlareKeep.dylib`. Recheck the re-signed IPA and launch it on a device. | `mobile-shell/build-ios-xcode`, `link`, `package.py` · `93c8a24e5` |
 | Composer | Render the original plugin contributions above the composer. Tools opens Pill Hub. Preserve the selected tab, search, ordering, horizontal navigation, keyboard input, scrolling and live Shell Yeah workspace, suggestions and settings. No duplicate pill or substitute menu. | `packages/app/src/panels/agent-tracks.tsx`, `plugins/buttons/view.tsx`, `mobile-shell/pill-gestures.js` · `3774d26b2` |

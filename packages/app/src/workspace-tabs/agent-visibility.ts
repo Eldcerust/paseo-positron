@@ -86,6 +86,22 @@ function emptyVisibility(): WorkspaceAgentVisibility {
   };
 }
 
+/** The switch cover prefetches just the first tab before navigation. */
+export function firstAutoOpenAgentIds(
+  session: AgentVisibilitySession | undefined,
+  rawWorkspaceId: string,
+): string[] {
+  const workspaceId = normalizeWorkspaceOpaqueId(rawWorkspaceId);
+  if (!session || !workspaceId) return [];
+  const { agents, agentDetails, agentIndex } = session;
+  let first: Agent | undefined;
+  for (const agent of selectWorkspaceBucket(agentIndex, workspaceId)?.values() ?? []) {
+    if (agent.archivedAt || !shouldAutoOpenAgent({ agent, agents, agentDetails })) continue;
+    if (!first || compareAgentsByCreation(agent, first) < 0) first = agent;
+  }
+  return first ? [first.id] : [];
+}
+
 export function deriveWorkspaceAgentVisibility(input: {
   session: AgentVisibilitySession | undefined;
   workspaceId: string | null | undefined;

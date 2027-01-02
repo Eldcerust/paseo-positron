@@ -8,6 +8,7 @@ import {
   createWorkspaceAgentVisibilitySelector,
   createWorkspacePendingDraftSelector,
   deriveWorkspaceAgentVisibility,
+  firstAutoOpenAgentIds,
   ForeignAgentIds,
   hasForeignWorkspaceOwner,
   shouldPruneWorkspaceAgentTab,
@@ -124,6 +125,40 @@ describe("workspace agent visibility", () => {
         .filter((tab) => tab.target.kind === "agent"),
     ).toEqual([]);
     expect(restored.getState().pinnedAgentIdsByWorkspace["srv:ws-b"]).toBeUndefined();
+  });
+
+  it("prefetches the first eligible tab with creation ties and no saved layout", () => {
+    const agents = new Map<string, Agent>();
+    const session = () => ({
+      agents,
+      agentDetails: new Map<string, Agent>(),
+      agentIndex: updateSessionAgentIndex({
+        index: createSessionAgentIndex(),
+        serverId: "srv",
+        previous: new Map(),
+        next: agents,
+      }),
+    });
+    expect(firstAutoOpenAgentIds(session(), WORKSPACE_ID)).toEqual([]);
+    for (const [id, date] of [
+      ["late", 5],
+      ["b", 2],
+      ["a", 2],
+      ["archived", 1],
+    ] as const) {
+      agents.set(
+        id,
+        makeAgent({
+          id,
+          cwd: "/repo",
+          workspaceId: WORKSPACE_ID,
+          createdAt: new Date(date),
+          archivedAt: id === "archived" ? new Date(10) : null,
+        }),
+      );
+    }
+    expect(firstAutoOpenAgentIds(session(), WORKSPACE_ID)).toEqual(["a"]);
+    expect(firstAutoOpenAgentIds(session(), "elsewhere")).toEqual([]);
   });
 
   it("lists auto-opened agents in the order they were created", () => {
