@@ -4,6 +4,8 @@ Paseo monitors and controls local AI coding agents from mobile, web, desktop, an
 
 ## Guardrails
 
+- **Positron upstream syncs and mobile releases:** follow [the required sync checklist](docs/positron-sync.md). Record each sync in Backlog.md and update the checklist with new fork fixes and optimizations.
+
 - **Never restart the main daemon (`6767`)** without permission; it hosts running agents, including yours.
 - Dev uses `.dev/paseo-home` (`6768`); desktop and prod use `~/.paseo` (`6767`). See [docs/development.md](docs/development.md).
 - **Never run the full test suite locally.** Run single files: `npx vitest run <file> --bail=1`. Never add auth checks to tests.

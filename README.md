@@ -2,6 +2,8 @@
 
 [Eldcerust](https://github.com/Eldcerust) maintains Paseo Positron, an independent desktop and mobile port of [Paseo](https://github.com/getpaseo/paseo) for running and monitoring coding agents. For the official app and releases, visit the upstream project.
 
+Maintainers should follow the [Positron upstream sync and release checklist](docs/positron-sync.md) when bringing in upstream changes or shipping mobile builds.
+
 ## Why Bun, ElysiaJS, and Tauri?
 
 In the original desktop app, Electron provides a window, a browser engine, and a way to run JavaScript outside the browser. Replacing Electron with Tauri changes all three. Tauri supplies the window and uses the system webview, but the app still needs to start the Paseo daemon and deliver the web interface. That’s where Bun and ElysiaJS come in.

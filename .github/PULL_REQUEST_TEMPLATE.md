@@ -8,6 +8,8 @@ You MUST read CONTRIBUTING.md before sending a PR.
 
 Closes #
 
+- [ ] For upstream syncs or mobile releases, link the Backlog.md task and [required verification results](https://github.com/Eldcerust/paseo-positron/blob/main/docs/positron-sync.md).
+
 ### Type of change
 
 - [ ] Bug fix

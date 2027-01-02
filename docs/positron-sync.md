@@ -1,0 +1,44 @@
+# Positron upstream sync checklist
+
+Use this for every Paseo upstream merge or rebase and before promoting mobile builds. Keep this file in Git. The local wiki is optional. A completed Backlog.md task records one sync only.
+
+## Before merging
+
+- [ ] Open a new Backlog.md task labelled `upstream`. Record the upstream repository, previous and proposed full SHAs, current Positron SHA, and affected platforms. [PORT-1](../backlog/tasks/port-1%20-%20Merge-original-Paseo-into-the-Bun-worktree.md) records the original getpaseo/paseo baseline.
+- [ ] Compare the upstream range and the fork changes separately. Review each item below even when Git merges cleanly. Record **retained**, **adapted**, or **covered upstream** with the implementation and test evidence. Retire a patch only after verifying equivalent behavior.
+- [ ] Resolve conflicts on a sync branch. Preserve local work and review the resulting diff against pre-sync Positron. Keep this checklist and its links in the agent instructions and PR template.
+
+## Required behavior
+
+| Area | What must survive | Where to check |
+| --- | --- | --- |
+| Project drawer | Keep the mobile left panel measured between swipes. Closed controls stay hidden and unfocusable. Compare first and repeated left/right swipes with the same large project list, device and build mode. Record frame times or dropped frames before and after. | `packages/app/src/mobile-panels/position-driver.web.tsx`, `presentation.tsx` · `3ba2f92ce` |
+| Flaremend on iOS | Both linker paths must emit `LC_RPATH @executable_path/Frameworks`. Keep the packaging check. Build 17 failed before startup when the loader could not resolve `@rpath/FlareKeep.dylib`. Recheck the re-signed IPA and launch it on a device. | `mobile-shell/build-ios-xcode`, `link`, `package.py` · `93c8a24e5` |
+| Composer | Render the original plugin contributions above the composer. Tools opens Pill Hub. Preserve the selected tab, search, ordering, horizontal navigation, keyboard input, scrolling and live Shell Yeah workspace, suggestions and settings. No duplicate pill or substitute menu. | `packages/app/src/panels/agent-tracks.tsx`, `plugins/buttons/view.tsx`, `mobile-shell/pill-gestures.js` · `3774d26b2` |
+| Plugin loading | Preserve mobile platform detection, web input and scroll exports, and catalog refresh when the first subscription event stalls. Check reconnect and host switching. | `packages/app/src/plugins/` under `platform.ts`, `react-native/`, `catalog-sync-model.ts` · `cb75e846e` |
+| Original clients | Ship Pill Hub, Shell Yeah and Workspace Links Fork with licenses. Fill missing cache entries only. Keep host catalog negotiation, digest checks and local consent. Follow the [refresh procedure](../mobile-shell/tools-clients/README.md). | `mobile-shell/src-tauri/src/cache.rs`, `lib.rs` · `4ee1dbdea` |
+| Mobile approval | X defers remaining prompts for this launch. Explicit refusals stay blocked. Changed code requires review. Preserve the one-time Build 22 recovery for a previously declined group without resetting the migration marker or approving anything automatically. | `packages/app/src/plugins/execution-approval/` · `fe990683e` |
+| Tool history | Open history from a timeline work summary. Check numbered rows, failure and category filters, wrap, font controls and row details. Keep history separate from composer Tools. | `packages/app/src/tool-calls/detail-level/overview/` · history portion of `87b81ebdb` only. Replaying the whole commit restores a discarded menu. |
+| Desktop and daemon | Preserve the Bun and Tauri runtime, Elysia UI host, byte-preserving proxy, protocol compatibility and packaged native helpers. Recheck affected macOS, Linux and Windows targets. Record daemon migrations separately from desktop routing. | [Port overview](../README.md), `scripts/build-target.ts`, PORT-2 through PORT-14 |
+
+## Verification and release
+
+Run focused checks from the repository root. Use an isolated daemon for chat tests. Leave the main daemon on port 6767 running.
+
+```sh
+(cd packages/app && npx vitest run src/plugins/execution-approval/store.test.ts --bail=1)
+(cd packages/app && npx vitest run src/plugins/catalog-sync-model.test.ts --bail=1)
+(cd packages/app && npx vitest run src/tool-calls/detail-level/overview/history.browser.test.tsx --bail=1)
+(cd packages/app && npm run typecheck)
+cargo test --manifest-path mobile-shell/cache-tests/Cargo.toml --lib
+```
+
+- [ ] Rebuild the web export from the merged source before packaging either app. See [mobile build instructions](../mobile-shell/README.md). Increment iOS build and Android version code. Preserve upgrade identity and signing keys.
+- [ ] On macOS run `python3 mobile-shell/verify-release.py path/to/app.ipa path/to/app.apk` against the final archives. Record the printed iOS build, UUID and hashes. Verify Android signing with `apksigner verify --verbose`. Repeat the IPA check after re-signing if applicable.
+- [ ] Test a clean install and an upgrade on **both** mobile platforms with a paired host, the three plugins enabled and a real chat. Reproduce the legacy case by closing the first of three approvals on Build 22. Upgrade without clearing data. Verify the review appears once, clients stay blocked until allowed and explicit refusals persist. On a fresh install close the sheet, relaunch, then allow the three clients.
+- [ ] Tap Tools, select Run if needed and capture the composer and open sheet. Check the workspace, input, switches and theme. Leave auto-run preferences untouched. Repeat after reconnect. Record simulator, emulator and physical-device results separately.
+- [ ] Attach results and unresolved failures to the sync task. Publish versioned candidates separately. Verify uploaded hashes before changing defaults. Keep the previous default available for rollback. Record any untested cases and hold promotion for missing required checks.
+
+## Maintaining the list
+
+For each future fork fix or optimization, update this file in the same change. Include the symptom, behavior to preserve, source location, originating commit or task, and a reproducible check. For performance work include a baseline and a repeatable measurement. Link the new sync task from its PR and keep failed checks open in Backlog.md.
