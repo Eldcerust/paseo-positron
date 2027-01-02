@@ -45,3 +45,7 @@ cargo test --manifest-path mobile-shell/cache-tests/Cargo.toml --lib
 ## Maintaining the list
 
 For each future fork fix or optimization, update this file in the same change. Include the symptom, behavior to preserve, source location, originating commit or task, and a reproducible check. For performance work include a baseline and a repeatable measurement. Link the new sync task from its PR and keep failed checks open in Backlog.md.
+
+### Mobile keyboard and performance checks after upstream merges
+
+Preserve Android IME visibility updates in MainActivity and the iOS-only empty attribute selector in ios-interactions.js. With the keyboard open, tap Tools and verify the original Pill Hub opens at full height after dismissal on both platforms. Check inline answers and composer focus independently. Compare [keyboard, row and workspace traces](performance/build27/README.md) before closing PORT-110, PORT-111 or PORT-113.

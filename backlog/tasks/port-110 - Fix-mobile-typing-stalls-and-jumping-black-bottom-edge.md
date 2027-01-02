@@ -56,4 +56,6 @@ Build 27. Captured UIKit keyboard notifications and WKWebView geometry in a temp
 Both focused fields produced body bounds 0 to 546 after settling. XCTest verified a 36-character answer. Across 45 inline and composer input events the maximum event-to-next-animation-frame time was 50 ms. This excludes time before JS receives the input and is not a measurement of final paint. The Android emulator upgraded from Build 26 and displayed the 36-character answer. Check hardware typing, dictation, multiline input and interactive dismissal before closing.
 
 Build 27 follow-up. Opening Tools while the composer had focus left only the top of the Run sheet visible after keyboard dismissal. Delay Pill Hub presentation until the shell releases its keyboard layout and the new frame is measured. Cancel on dismissal and allow presentation after 650 ms if the final resize never arrives. The original sheet opened fully in two iOS simulator runs, including one without diagnostic instrumentation. Seven Chromium menu tests and the app type check passed.
+
+Original Tools sheet settled at 784/2400 on Android after IME dismissal. 47/74 frames exceeded 50 ms under capture. Device typing still needs verification. See docs/performance/build27/README.md for recorded traces.
 <!-- SECTION:NOTES:END -->

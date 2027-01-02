@@ -8,7 +8,7 @@
       -webkit-touch-callout: none; -webkit-user-select: none !important; user-select: none !important;
     }
     [data-rchref]:hover::after { display: none !important; }
-    html[data-paseo-keyboard] body {
+    html[data-paseo-keyboard=""] body {
       position: absolute; top: var(--paseo-top); height: var(--paseo-height);
     }`;
   const installStyle = () => (document.head || document.documentElement).append(style);

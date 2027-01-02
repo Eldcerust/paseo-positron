@@ -50,4 +50,6 @@ Production web exports in mobile Chromium, 390 × 844, 4× CPU throttling, local
 | Long task at timeline response | 249, 276, 245 | 193, 181, 189 |
 
 The prefetch-only trial had a median first visible target of 834 ms. Build 26 also reduces the initial mount under PORT-111. The intermittent 3–5 second freeze did not reproduce here. Native device and slow-link checks remain open.
+
+Three synthetic runs per version showed cold median 854 to 729 ms. The device freeze remains unconfirmed. See docs/performance/build27/README.md for recorded traces.
 <!-- SECTION:NOTES:END -->

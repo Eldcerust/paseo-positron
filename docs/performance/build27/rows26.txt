@@ -1,0 +1,21 @@
+scroll [ 869, 2713, 20, 20, { add: 0, remove: 0 }, 0, -Infinity, 0 ]
+rowprops user_message layoutItem aboveItem
+rowprops assistant_message layoutItem completedFooter items,timing,startIndex
+rowprops assistant_message layoutItem completedFooter items,timing,startIndex
+rowprops assistant_message layoutItem completedFooter items,timing,startIndex
+rowprops assistant_message layoutItem completedFooter items,timing,startIndex
+rowprops assistant_message layoutItem completedFooter items,timing,startIndex
+rowprops assistant_message layoutItem completedFooter items,timing,startIndex
+rowprops assistant_message layoutItem completedFooter items,timing,startIndex
+rowprops assistant_message layoutItem completedFooter items,timing,startIndex
+rowprops assistant_message layoutItem completedFooter items,timing,startIndex
+scroll [ 2310, 5023, 40, 20, { add: 20, remove: 0 }, 30, 1, 10 ]
+scroll [ 2310, 7333, 60, 20, { add: 40, remove: 0 }, 50, 3, 10 ]
+scroll [ 2310, 9643, 80, 20, { add: 60, remove: 0 }, 70, 4, 10 ]
+scroll [ 2310, 11953, 100, 20, { add: 80, remove: 0 }, 90, 6, 10 ]
+scroll [ 2310, 14263, 120, 20, { add: 100, remove: 0 }, 110, 7, 10 ]
+scroll [ 13619, 14263, 120, 20, { add: 100, remove: 0 }, 110, 7, 10 ]
+scroll [ 1386, 15649, 132, 20, { add: 112, remove: 0 }, 122, 9, 10 ]
+scroll [ 15005, 15649, 132, 20, { add: 112, remove: 0 }, 122, 9, 10 ]
+scroll [ 13005, 15649, 132, 20, { add: 112, remove: 0 }, 122, 9, 10 ]
+scroll [ 15005, 15649, 132, 20, { add: 112, remove: 0 }, 122, 9, 10 ]

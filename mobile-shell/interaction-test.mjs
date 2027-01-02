@@ -99,5 +99,19 @@ try {
    return [hidden,document.body.getBoundingClientRect().height];
  });
  assert.deepEqual(hiddenLayout,[false,510]);
+ // Android consumes IME insets natively. The sheet can observe the keyboard
+ // marker without applying iOS geometry a second time.
+ const android=await browser.newPage({viewport:{width:390,height:514}});
+ await android.setContent('<!doctype html><style>html,body{height:100%;margin:0}</style><body></body>');
+ await android.evaluate(()=>{window.__PASEO_ANDROID__=true});
+ await android.addScriptTag({path:'ios-interactions.js'});
+ const androidLayout=await android.evaluate(async ()=>{
+   document.documentElement.setAttribute('data-paseo-keyboard','android');
+   visualViewport.dispatchEvent(new Event('resize'));
+   await new Promise(requestAnimationFrame);
+   return [document.documentElement.hasAttribute('data-paseo-keyboard'),
+     getComputedStyle(document.body).position,document.body.getBoundingClientRect().height];
+ });
+ assert.deepEqual(androidLayout,[true,'static',514]);
  console.log('Tap, scroll cancellation, long-press URL and viewport simulations passed');
 }finally{await browser.close()}

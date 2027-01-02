@@ -9,6 +9,7 @@ import androidx.core.view.WindowInsetsCompat
 
 class MainActivity : TauriActivity() {
     private var browser: WebView? = null
+    private var keyboardVisible = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -18,6 +19,19 @@ class MainActivity : TauriActivity() {
             val safe = insets.getInsets(WindowInsetsCompat.Type.systemBars() or
                 WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
             view.setPadding(safe.left, safe.top, safe.right, safe.bottom)
+            val visible = insets.isVisible(WindowInsetsCompat.Type.ime())
+            if (visible != keyboardVisible) {
+                keyboardVisible = visible
+                // Present the original sheet only after the WebView has its new size.
+                view.postOnAnimation {
+                    val update = if (keyboardVisible) {
+                        "setAttribute('data-paseo-keyboard','android')"
+                    } else {
+                        "removeAttribute('data-paseo-keyboard')"
+                    }
+                    browser?.evaluateJavascript("document.documentElement?.$update", null)
+                }
+            }
             WindowInsetsCompat.CONSUMED
         }
         ViewCompat.requestApplyInsets(content)

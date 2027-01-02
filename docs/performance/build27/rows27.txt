@@ -1,0 +1,12 @@
+scroll [ 869, 2713, 20, 20, { add: 0, remove: 0 }, 0, -Infinity, 0 ]
+rowprops user_message layoutItem aboveItem
+scroll [ 2310, 5023, 40, 20, { add: 20, remove: 0 }, 21, 1, 1 ]
+scroll [ 2310, 7333, 60, 20, { add: 40, remove: 0 }, 41, 2, 1 ]
+scroll [ 2310, 9643, 80, 20, { add: 60, remove: 0 }, 61, 2, 1 ]
+scroll [ 2310, 11953, 100, 20, { add: 80, remove: 0 }, 81, 2, 1 ]
+scroll [ 2310, 14263, 120, 20, { add: 100, remove: 0 }, 101, 2, 1 ]
+scroll [ 13619, 14263, 120, 20, { add: 100, remove: 0 }, 101, 2, 1 ]
+scroll [ 1386, 15649, 132, 20, { add: 112, remove: 0 }, 113, 2, 1 ]
+scroll [ 15005, 15649, 132, 20, { add: 112, remove: 0 }, 113, 2, 1 ]
+scroll [ 13005, 15649, 132, 20, { add: 112, remove: 0 }, 113, 2, 1 ]
+scroll [ 15005, 15649, 132, 20, { add: 112, remove: 0 }, 113, 2, 1 ]

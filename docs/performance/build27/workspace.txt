@@ -1,0 +1,60 @@
+b26-web25base run 1
+history 830
+frame 755
+[[-7,"task",78],[107,"task",191],[478,"out","\"type\":\"session\" \"type\":\"agent.timeline.set_subscription.request\"",221],[487,"in","\"type\":\"session\" \"type\":\"agent.timeline.set_subscription.response\"",290],[490,"out","\"type\":\"session\" \"type\":\"fetch_agent_timeline_request\"",241],[498,"in","\"type\":\"session\" \"type\":\"fetch_agent_timeline_response\"",19657],[719,"out","\"type\":\"session\" \"type\":\"agent.timeline.list_prompts.request\"",205],[796,"in","\"type\":\"session\" \"type\":\"agent.timeline.list_prompts.response\"",7844],[498,"task",249]]
+verify23 246
+frame null
+[[-3,"task",56],[86,"task",116]]
+history 330
+frame 56
+[[-4,"task",58],[86,"task",127]]
+b26-web25base run 2
+history 880
+frame 810
+[[-8,"task",82],[112,"task",209],[505,"out","\"type\":\"session\" \"type\":\"agent.timeline.set_subscription.request\"",221],[516,"in","\"type\":\"session\" \"type\":\"agent.timeline.set_subscription.response\"",290],[519,"out","\"type\":\"session\" \"type\":\"fetch_agent_timeline_request\"",241],[527,"in","\"type\":\"session\" \"type\":\"fetch_agent_timeline_response\"",19657],[773,"out","\"type\":\"session\" \"type\":\"agent.timeline.list_prompts.request\"",205],[847,"in","\"type\":\"session\" \"type\":\"agent.timeline.list_prompts.response\"",7844],[527,"task",276]]
+verify23 244
+frame null
+[[-3,"task",56],[86,"task",114]]
+history 347
+frame 66
+[[-4,"task",69],[97,"task",131]]
+b26-web25base run 3
+history 854
+frame 786
+[[-8,"task",84],[112,"task",214],[505,"out","\"type\":\"session\" \"type\":\"agent.timeline.set_subscription.request\"",221],[516,"in","\"type\":\"session\" \"type\":\"agent.timeline.set_subscription.response\"",290],[521,"out","\"type\":\"session\" \"type\":\"fetch_agent_timeline_request\"",241],[532,"in","\"type\":\"session\" \"type\":\"fetch_agent_timeline_response\"",19657],[749,"out","\"type\":\"session\" \"type\":\"agent.timeline.list_prompts.request\"",205],[822,"in","\"type\":\"session\" \"type\":\"agent.timeline.list_prompts.response\"",7844],[532,"task",245]]
+verify23 243
+frame null
+[[-3,"task",56],[86,"task",113]]
+history 311
+frame 50
+[[-3,"task",52],[82,"task",124]]
+combined26 run 1
+history 774
+frame 694
+[[-5,"task",99],[374,"out","\"type\":\"session\" \"type\":\"agent.timeline.set_subscription.request\"",221],[133,"task",194],[432,"in","\"type\":\"session\" \"type\":\"agent.timeline.set_subscription.response\"",290],[434,"out","\"type\":\"session\" \"type\":\"fetch_agent_timeline_request\"",241],[493,"in","\"type\":\"session\" \"type\":\"fetch_agent_timeline_response\"",19657],[660,"out","\"type\":\"session\" \"type\":\"agent.timeline.list_prompts.request\"",205],[740,"in","\"type\":\"session\" \"type\":\"agent.timeline.list_prompts.response\"",7844],[493,"task",193]]
+verify23 256
+frame null
+[[-4,"task",59],[94,"task",116]]
+history 282
+frame 52
+[[-3,"task",54],[82,"task",111]]
+combined26 run 2
+history 726
+frame 650
+[[-8,"task",80],[329,"out","\"type\":\"session\" \"type\":\"agent.timeline.set_subscription.request\"",221],[106,"task",191],[387,"in","\"type\":\"session\" \"type\":\"agent.timeline.set_subscription.response\"",290],[390,"out","\"type\":\"session\" \"type\":\"fetch_agent_timeline_request\"",241],[460,"in","\"type\":\"session\" \"type\":\"fetch_agent_timeline_response\"",19657],[616,"out","\"type\":\"session\" \"type\":\"agent.timeline.list_prompts.request\"",205],[694,"in","\"type\":\"session\" \"type\":\"agent.timeline.list_prompts.response\"",7844],[460,"task",181]]
+verify23 241
+frame null
+[[-4,"task",58],[86,"task",111]]
+history 285
+frame 51
+[[-2,"task",52],[79,"task",115]]
+combined26 run 3
+history 729
+frame 654
+[[-7,"task",81],[329,"out","\"type\":\"session\" \"type\":\"agent.timeline.set_subscription.request\"",221],[111,"task",185],[397,"in","\"type\":\"session\" \"type\":\"agent.timeline.set_subscription.response\"",290],[399,"out","\"type\":\"session\" \"type\":\"fetch_agent_timeline_request\"",241],[457,"in","\"type\":\"session\" \"type\":\"fetch_agent_timeline_response\"",19657],[621,"out","\"type\":\"session\" \"type\":\"agent.timeline.list_prompts.request\"",205],[697,"in","\"type\":\"session\" \"type\":\"agent.timeline.list_prompts.response\"",7844],[457,"task",189]]
+verify23 240
+frame null
+[[-3,"task",56],[85,"task",112]]
+history 282
+frame 53
+[[-3,"task",55],[83,"task",112]]
