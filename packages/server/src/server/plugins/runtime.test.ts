@@ -3685,3 +3685,92 @@ describe("startup publication order", () => {
     }
   }, 20_000);
 });
+
+it("shares a host only for selected plugins and isolates RPCs, shutdown and reload", async () => {
+  const lost = new Set<string>();
+  let recovered!: () => void;
+  const notified = new Promise<void>((resolve) => {
+    recovered = resolve;
+  });
+  const runtime = createTestRuntime({
+    sharedHosts: "pilot",
+    onSharedHostExit(id) {
+      lost.add(id);
+      if (lost.size === 2) recovered();
+    },
+  });
+  async function start(id: string) {
+    const directory = await createPlugin(
+      id,
+      `
+      import {defineRpc} from "@getpaseo/plugin";
+      import {z} from "zod";
+      const rpc = defineRpc({name:"identity", input:z.object({}), output:z.object({id:z.string(),pid:z.number()})});
+      export default function contribute(server:any){
+        server.handle(rpc, async () => ({id:${JSON.stringify(id)},pid:process.pid}));
+        return () => undefined;
+      }`,
+    );
+    await runtime.startPlugin(id, directory);
+  }
+  const call = (id: string) =>
+    runtime.invoke(id, "identity", {}) as Promise<{ id: string; pid: number }>;
+  const a = "inline-image-preview",
+    b = "skills-fork",
+    c = "shell-yeah";
+  try {
+    await Promise.all([start(a), start(b), start(c)]);
+    const [first, second, other] = await Promise.all([call(a), call(b), call(c)]);
+    expect(first.id).toEqual(a);
+    expect(second).toEqual({ id: b, pid: first.pid });
+    expect(other.pid).not.toEqual(first.pid);
+    expect(first.pid).not.toEqual(process.pid);
+    await runtime.stopPluginById(a);
+    expect(await call(b)).toEqual(second);
+    await start(a);
+    expect(await call(a)).toEqual(first);
+
+    // Only terminate the fixture child once confirmed distinct from the test runner.
+    process.kill(first.pid, "SIGKILL");
+    await notified;
+    expect([...lost].sort()).toEqual([a, b]);
+    await Promise.all([start(a), start(b)]);
+    expect((await call(a)).pid).not.toEqual((await call(b)).pid);
+    expect(await call(c)).toEqual(other);
+  } finally {
+    await runtime.stopAll();
+  }
+});
+
+it("keeps extended groups, required plugins and unselected installations separate", async () => {
+  for (const sharedHosts of ["extended", "off"]) {
+    const runtime = createTestRuntime({
+      sharedHosts,
+      isPluginRequired: (id) => id === "skills-fork",
+    });
+    const ids = ["inline-image-preview", "git-tree", "progress", "file-preview", "skills-fork"];
+    try {
+      const pids = await Promise.all(
+        ids.map(async (id) => {
+          const directory = await createPlugin(
+            id,
+            `
+          import {defineRpc} from "@getpaseo/plugin";
+          import {z} from "zod";
+          const rpc = defineRpc({name:"pid",input:z.object({}),output:z.number()});
+          export default function contribute(server:any){
+            server.handle(rpc,async()=>process.pid);
+            return ()=>undefined;
+          }`,
+          );
+          await runtime.startPlugin(id, directory);
+          return runtime.invoke(id, "pid", {});
+        }),
+      );
+      expect(new Set(pids).size).toEqual(sharedHosts === "extended" ? 4 : 5);
+      if (sharedHosts === "extended") expect(pids[0]).toEqual(pids[1]);
+    } finally {
+      await runtime.stopAll();
+    }
+  }
+});

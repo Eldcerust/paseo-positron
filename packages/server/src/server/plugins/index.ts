@@ -211,6 +211,16 @@ export class PluginService {
         settingsDirectory: dependencies.settingsDirectory,
         dataDirectory: dependencies.dataDirectory,
         isPluginRequired: (pluginId) => this.isEnabledRequired(pluginId),
+        onSharedHostExit: (pluginId) => {
+          // The failed host has disabled sharing. Serialize recovery with disable,
+          // reload and uninstall, and honor any config changes made meanwhile.
+          void this.enqueue(async () => {
+            if (this.stopping || this.isEnabledRequired(pluginId)) return;
+            await this.startConfigured(pluginId);
+          }).catch((error) =>
+            this.logger.error({ err: error, pluginId }, "Plugin recovery failed"),
+          );
+        },
         // Do not reload the plugin catalog on settings save; reloading destroys open drafts.
         onSettingsChanged: (pluginId, settingsId) => {
           this.usageSources.invalidateDiscovery();

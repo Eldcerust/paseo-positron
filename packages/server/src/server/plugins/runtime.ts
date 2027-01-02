@@ -115,6 +115,7 @@ import {
 } from "./runtime-subscription.js";
 import { isProviderProcessMessage, ServedProviderProcesses } from "./provider-process-tunnel.js";
 import { PluginSessionSocket } from "./session-socket.js";
+import { SharedMember, sharedHosts } from "./shared-host.js";
 import { InternalPluginChild } from "./internal-child.js";
 import { isNativeBuild, spawnNativeSidecar } from "./native-sidecar.js";
 import { evaluateBundle } from "./bundle-evaluator.js";
@@ -368,6 +369,8 @@ interface PluginRuntimeDependencies {
   onTunnelProvidersChanged?: (pluginId: string) => void;
   onUnexpectedExit?: (pluginId: string, reason: string) => void;
   isPluginRequired?: (pluginId: string) => boolean;
+  onSharedHostExit?: (pluginId: string) => void;
+  sharedHosts?: string;
   spawnChild?: () => PluginChild;
   sessionHost?: PluginPaseoSessionHost;
   /** How many plugin processes may be initializing at once. */
@@ -544,6 +547,10 @@ function resolveWorkerExecArgv(): string[] {
 }
 
 export function spawnPluginChild(forkChild: typeof fork = fork): PluginChild {
+  return spawnWorker(forkChild) as PluginChild;
+}
+
+function spawnWorker(forkChild: typeof fork) {
   const workerPath = fileURLToPath(resolveWorkerUrl());
   if ("paseoAot" in globalThis) {
     const aotEnv = { ...process.env };
@@ -552,14 +559,14 @@ export function spawnPluginChild(forkChild: typeof fork = fork): PluginChild {
       env: aotEnv,
       serialization: "advanced",
       stdio: ["ignore", "pipe", "pipe", "ipc"],
-    }) as PluginChild;
+    });
   }
   return forkChild(workerPath, [], {
     execArgv: resolveWorkerExecArgv(),
     serialization: "advanced",
     stdio: ["ignore", "pipe", "pipe", "ipc"],
     windowsHide: true,
-  }) as PluginChild;
+  });
 }
 
 // Kill only. Node never emits "close" for a child whose IPC channel the parent disconnected, and
@@ -631,6 +638,7 @@ export class PluginRuntime {
   private readonly pendingEvents = new Set<Promise<void>>();
   private readonly logTails = new Map<string, PluginLogTail>();
   private readonly logger: pino.Logger;
+  private readonly hosts: ReturnType<typeof sharedHosts>;
   private readonly spawnChild: () => PluginChild;
   private sessionHost: PluginPaseoSessionHost | null;
   private readonly listeners = new Set<(pluginId: string, error?: string) => void>();
@@ -650,6 +658,17 @@ export class PluginRuntime {
       logger: this.logger,
     });
     this.spawnChild = dependencies.spawnChild ?? (() => spawnPluginChild());
+    this.hosts = sharedHosts(
+      dependencies.spawnChild
+        ? undefined
+        : (dependencies.sharedHosts ?? process.env.PASEO_SHARED_PLUGIN_HOSTS),
+      () => spawnWorker(fork),
+      (group, text) =>
+        this.logger.info(
+          { group, text: text.slice(0, MAX_LOG_LINE_BYTES) },
+          "Shared plugin output",
+        ),
+    );
     this.launchSlots = dependencies.launchSlots ?? pLimit(DEFAULT_LAUNCH_CONCURRENCY);
     this.sessionHost = dependencies.sessionHost ?? null;
     this.notifications = new PluginNotificationDispatcher({
@@ -1952,6 +1971,9 @@ export class PluginRuntime {
       if (!canPublish()) throw new Error(`Plugin start cancelled: ${pluginId}`);
       // A native build's compiler returns the plugin's executable instead of its code.
       const native = isNativeBuild();
+      const host = this.dependencies.isPluginRequired?.(pluginId)
+        ? undefined
+        : this.hosts.get(pluginId);
       return this.launchPlugin({
         pluginId,
         name: manifest.name ?? pluginId,
@@ -1959,7 +1981,7 @@ export class PluginRuntime {
         requirements: manifest.requirements,
         child: native
           ? (spawnNativeSidecar(serverBundle, ["ignore", "pipe", "pipe", "ipc"]) as PluginChild)
-          : this.spawnChild(),
+          : (host?.acquire() ?? this.spawnChild()),
         bundle: native ? "" : serverBundle,
         clientBundle: bundles.clientBundle ?? "",
       });
@@ -2664,6 +2686,7 @@ export class PluginRuntime {
     if (wasPublished) {
       const reason = `Plugin process exited: ${loaded.id}`;
       this.notify(loaded.id, reason);
+      if (loaded.child instanceof SharedMember) this.dependencies.onSharedHostExit?.(loaded.id);
       this.dependencies.onUnexpectedExit?.(loaded.id, reason);
       for (const listener of this.unexpectedExitListeners) listener(loaded.id, reason);
     }
